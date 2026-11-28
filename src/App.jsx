@@ -6914,7 +6914,9 @@ function printCreditNote(ctx, cn) {
   try {
     setReportCompany(ctx.store.settings && ctx.store.settings.company);
     setReportSignatories(ctx.store.settings && ctx.store.settings.signatories);
-    downloadCreditNotePdf(normalizeCreditNote(cn));
+    const n = normalizeCreditNote(cn);
+    const client = (ctx.store.clients || []).map(normalizeClient).find((c) => c.id === n.clientId) || null;
+    downloadCreditNotePdf(n, client);
   } catch (e) { alert("Couldn't generate the credit note PDF.\n\n" + (e && e.message ? e.message : "")); }
 }
 function excelCreditNote(ctx, raw) {
@@ -7120,17 +7122,17 @@ function CreditNotePreview({ ctx, cn: raw }) {
       {c.status === "void" && c.voided && <Banner Icon={Ban} tone="warning"><b>Voided</b> by {c.voided.name} on {fmtDate(c.voided.at)}: {c.voided.reason}</Banner>}
       <div style={{ overflowX: "auto" }}>
         <table style={{ width: "100%", borderCollapse: "collapse", minWidth: 820 }}>
-          <thead><tr style={{ background: "var(--surface-2)" }}>{["No", "Date", "FDN", "Remarks", "Invoiced", "GLA Ref", "Approved value", "Refund"].map((h, i) => <th key={h} style={{ ...cell, fontSize: 10.5, textTransform: "uppercase", letterSpacing: ".04em", color: "var(--text-2)", textAlign: i >= 4 && h !== "GLA Ref" ? "right" : "left" }}>{h}</th>)}</tr></thead>
+          <thead><tr style={{ background: "var(--surface-2)" }}>{["No", "Invoice date", "EFRIS FDN", "GLA ref", "Reason for credit", "Invoiced", "Correct value", "Credit"].map((h, i) => <th key={h} style={{ ...cell, fontSize: 10.5, textTransform: "uppercase", letterSpacing: ".04em", color: "var(--text-2)", textAlign: i >= 5 ? "right" : "left" }}>{h}</th>)}</tr></thead>
           <tbody>
             {t.lines.map((l, i) => (
               <tr key={i}>
-                <td style={cell}>{i + 1}</td><td style={cell}>{fmtDate(l.invoiceDate)}</td><td style={{ ...cell, fontFamily: "var(--font-mono)" }}>{l.fdn}</td><td style={cell}>{l.remarks}</td>
-                <td style={{ ...cell, textAlign: "right", fontFamily: "var(--font-mono)" }}>{fmtN(l.invoicedAmount)}</td><td style={{ ...cell, fontFamily: "var(--font-mono)" }}>{l.glaRef}</td>
+                <td style={cell}>{i + 1}</td><td style={cell}>{fmtDate(l.invoiceDate)}</td><td style={{ ...cell, fontFamily: "var(--font-mono)" }}>{l.fdn}</td><td style={{ ...cell, fontFamily: "var(--font-mono)" }}>{l.glaRef}</td><td style={cell}>{l.remarks}</td>
+                <td style={{ ...cell, textAlign: "right", fontFamily: "var(--font-mono)" }}>{fmtN(l.invoicedAmount)}</td>
                 <td style={{ ...cell, textAlign: "right", fontFamily: "var(--font-mono)" }}>{fmtN(l.approvedValue)}</td><td style={{ ...cell, textAlign: "right", fontFamily: "var(--font-mono)", fontWeight: 700 }}>{fmtN(l.refund)}</td>
               </tr>
             ))}
             <tr style={{ background: "var(--surface-2)", fontWeight: 700 }}>
-              <td style={cell} /><td colSpan={3} style={{ ...cell, textAlign: "right" }}>TOTALS</td><td style={{ ...cell, textAlign: "right", fontFamily: "var(--font-mono)" }}>{fmtN(t.invoiced)}</td><td style={cell} />
+              <td style={cell} /><td colSpan={4} style={{ ...cell, textAlign: "right" }}>TOTALS</td><td style={{ ...cell, textAlign: "right", fontFamily: "var(--font-mono)" }}>{fmtN(t.invoiced)}</td>
               <td style={{ ...cell, textAlign: "right", fontFamily: "var(--font-mono)" }}>{fmtN(t.approved)}</td><td style={{ ...cell, textAlign: "right", fontFamily: "var(--font-mono)", color: "var(--brand)" }}>{c.currency} {fmtN(t.refund)}</td>
             </tr>
           </tbody>

@@ -710,14 +710,14 @@ export function downloadServiceCertificatePdf(e) {
 
 /* ------------------------------ credit note ------------------------------ */
 /**
- * downloadCreditNotePdf(cn) — a credit note in the Global Link format: letterhead,
- * "Credit Note: CH-001-26", print date, BUYER, then one row per EFRIS invoice
- * credited (Date, FDN, TIN, remarks, invoiced amount, currency, GLA ref, approved
- * invoice value, refund), totals, grand total, amount in words and the approved
- * signatory. Draft / void credit notes carry a watermark and no signature.
+ * downloadCreditNotePdf(cn, client?) — a credit note in the same house style as
+ * quotations and purchase orders: letterhead + QR, title block, buyer & note
+ * details, one row per EFRIS invoice credited (invoice date, FDN, GLA ref,
+ * reason, invoiced amount, correct value, credit), total credit in words and
+ * the approved signatory. Draft / void notes carry a watermark and no signature.
  */
-export function downloadCreditNotePdf(cn) {
-  const doc = new jsPDF({ orientation: "landscape", unit: "pt", format: "a4" });
+export function downloadCreditNotePdf(cn, client = null) {
+  const doc = new jsPDF({ orientation: "portrait", unit: "pt", format: "a4" });
   const pageW = doc.internal.pageSize.getWidth();
   const pageH = doc.internal.pageSize.getHeight();
   const guard = letterheadGuard();
@@ -725,80 +725,104 @@ export function downloadCreditNotePdf(cn) {
   const CURRENCY_WORDS = { UGX: "Uganda Shillings", USD: "US Dollars", EUR: "Euros", GBP: "Pounds Sterling", AED: "UAE Dirhams", KES: "Kenya Shillings" };
   const lines = (cn.lines || []).map((l) => { const inv = Number(l.invoicedAmount) || 0, ok = Number(l.approvedValue) || 0; return { ...l, inv, ok, refund: Math.max(0, inv - ok) }; });
   const tInv = lines.reduce((a, l) => a + l.inv, 0), tOk = lines.reduce((a, l) => a + l.ok, 0), tRef = lines.reduce((a, l) => a + l.refund, 0);
-  const notIssued = cn.status !== "issued";
-  const money2 = (n) => Number(n || 0).toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+  const issued = cn.status === "issued";
+  const isVoid = cn.status === "void";
+  const cnNo = cn.cnNo || cn.id || "";
+  const c = client || {};
+  const longDate = (s) => { try { const d = new Date(String(s).slice(0, 10) + "T00:00:00"); return isNaN(d) ? voDate(s) : d.toLocaleDateString("en-GB", { day: "numeric", month: "long", year: "numeric" }); } catch { return voDate(s); } };
 
   let y = drawLetterhead(doc);
-  drawTopRightQR(doc, [`${COMPANY.name} — CREDIT NOTE`, `No: ${cn.cnNo}`, `Buyer: ${cn.client || "-"}`, `Refund: ${cur} ${voMoney(tRef)}`, `FDN: ${lines.map((l) => l.fdn).join(", ")}`, `Status: ${cn.status}`].join("\n"));
-  // "Credit Note: CH-001-26"   Print Date/Time: …
-  doc.setFont("helvetica", "bolditalic"); doc.setFontSize(18); doc.setTextColor(84, 110, 150);
-  doc.text(`Credit Note: ${cn.cnNo || ""}${cn.status === "draft" ? "  (DRAFT)" : cn.status === "void" ? "  (VOID)" : ""}`, MARGIN, y + 10);
-  doc.setFont("helvetica", "bold"); doc.setFontSize(10); doc.setTextColor(...INK);
-  doc.text("Print Date/Time:", pageW / 2 - 40, y + 8);
-  doc.setFont("helvetica", "italic"); doc.setTextColor(...BODY);
-  doc.text(new Date().toLocaleString("en-US", { weekday: "long", year: "numeric", month: "long", day: "numeric", hour: "2-digit", minute: "2-digit" }), pageW / 2 + 52, y + 8);
-  doc.setFont("helvetica", "normal"); doc.setFontSize(8.5);
-  doc.text(`Issue date: ${voDate(cn.date)}`, pageW / 2 + 52, y + 21);
-  y += 42;
-  doc.setFont("helvetica", "bold"); doc.setFontSize(11); doc.setTextColor(...INK);
-  doc.text("BUYER :", pageW / 2 - 40, y);
-  doc.setFont("helvetica", "bolditalic"); doc.setFontSize(13);
-  doc.text(String(cn.client || "").toUpperCase(), pageW / 2 + 52, y);
-  y += 14;
+  drawTopRightQR(doc, [`${COMPANY.name} — CREDIT NOTE`, `No: ${cnNo}`, `Buyer: ${cn.client || "-"}`, `Credit: ${cur} ${voMoney(tRef)}`, `EFRIS FDN: ${lines.map((l) => l.fdn).filter(Boolean).join(", ") || "-"}`, `Date: ${voDate(cn.date)}`, `Status: ${isVoid ? "VOID" : issued ? "Issued" : "Draft"}`].join("\n"));
+  const approvedLine = issued && cn.issuedBy && cn.issuedBy.name ? [`Issued by ${cn.issuedBy.name} (HR & Admin) · ${voDate(cn.issuedBy.at)}`] : [];
+  y = drawTitleBlock(doc, y, { eyebrow: "Accounts · Credit note", title: `CREDIT NOTE${isVoid ? " — VOID" : issued ? "" : " — DRAFT"}`, subtitle: null, meta: approvedLine, reference: cnNo });
 
-  const head = ["No", "Date", "FDN", "TIN", "Credit Note Remarks", "Invoiced Amount", "Curr", "GLA Ref", "Approved invoice Value", "Refund Amount"];
-  const body = lines.map((l, i) => [String(i + 1), voDate(l.invoiceDate), l.fdn, cn.buyerTin || "", l.remarks || "", voMoney(l.inv), cur, l.glaRef || "", money2(l.ok), money2(l.refund)]);
-  const st = (extra) => ({ fontStyle: "bold", textColor: INK, fillColor: [222, 222, 222], ...extra });
-  body.push([{ content: "TOTALS", colSpan: 5, styles: st({ halign: "right" }) }, { content: voMoney(tInv), styles: st({ halign: "right" }) }, { content: "", styles: st() }, { content: "", styles: st() }, { content: money2(tOk), styles: st({ halign: "right" }) }, { content: money2(tRef), styles: st({ halign: "right" }) }]);
-  body.push([{ content: "GRAND TOTALS", colSpan: 9, styles: { fontStyle: "bolditalic", halign: "right", textColor: INK } }, { content: money2(tRef), styles: { fontStyle: "bolditalic", halign: "right", textColor: INK, fillColor: [248, 228, 216] } }]);
-  autoTable(doc, {
-    head: [head], body, startY: y + 4, theme: "grid",
-    margin: { left: MARGIN, right: MARGIN, top: CONT_TOP, bottom: 42 },
-    styles: { font: "helvetica", fontSize: 8.5, cellPadding: 5, textColor: INK, lineColor: [40, 40, 40], lineWidth: 0.6, valign: "middle" },
-    headStyles: { fillColor: [197, 217, 238], textColor: INK, fontStyle: "bold", halign: "center", fontSize: 8.5 },
-    columnStyles: { 0: { cellWidth: 22, halign: "center" }, 1: { cellWidth: 62 }, 2: { cellWidth: 80 }, 3: { cellWidth: 62 }, 4: { cellWidth: 150, halign: "center" }, 5: { halign: "right" }, 6: { cellWidth: 34, halign: "center", fontStyle: "bold" }, 7: { halign: "center" }, 8: { halign: "right", fillColor: [255, 247, 140] }, 9: { halign: "right" } },
-    didDrawPage: (d) => guard(doc, d.pageNumber),
-  });
-  y = doc.lastAutoTable.finalY;
-  // Amount in words band.
-  doc.setFillColor(248, 228, 216); doc.rect(MARGIN, y, pageW - MARGIN * 2, 26, "F");
-  doc.setDrawColor(40, 40, 40); doc.setLineWidth(0.8); doc.rect(MARGIN, y, pageW - MARGIN * 2, 26);
-  doc.setFont("helvetica", "bolditalic"); doc.setFontSize(10); doc.setTextColor(...INK);
-  doc.text(`${numberToWords(tRef)} ${CURRENCY_WORDS[cur] || cur} only`, pageW - MARGIN - 10, y + 17, { align: "right" });
-  y += 26;
-  if (cn.notes && String(cn.notes).trim()) {
-    doc.setFont("helvetica", "normal"); doc.setFontSize(8.5); doc.setTextColor(...BODY);
-    doc.text(doc.splitTextToSize(String(cn.notes).trim(), pageW - MARGIN * 2), MARGIN, y + 16); y += 22;
+  // Status banner for anything that isn't a final, issued note.
+  if (!issued) {
+    const msg = isVoid
+      ? `VOID${cn.voided && cn.voided.reason ? " — " + cn.voided.reason : ""}${cn.voided ? ` (${voDate(cn.voided.at)}, ${cn.voided.name || ""})` : ""}. This credit note is cancelled and has no effect.`
+      : "DRAFT — not yet issued by HR & Admin. Not valid as a credit note until issued.";
+    doc.setFillColor(253, 236, 234); doc.setDrawColor(200, 60, 50); doc.setLineWidth(0.8);
+    doc.rect(MARGIN, y + 2, pageW - MARGIN * 2, 22, "FD");
+    doc.setFont("helvetica", "bold"); doc.setFontSize(9); doc.setTextColor(170, 40, 30);
+    doc.text(doc.splitTextToSize(msg, pageW - MARGIN * 2 - 16)[0], MARGIN + 8, y + 16);
+    y += 28;
   }
-  doc.setFont("helvetica", "italic"); doc.setFontSize(8); doc.setTextColor(...MUTED);
-  doc.text("This credit note offsets the amounts shown on the EFRIS invoices listed above. The original invoices are not altered.", MARGIN, y + 14);
-  // Approved signatory.
+
+  // Buyer & credit note details — two key/value pairs per row (as on the PO).
+  const kcell = { fontStyle: "bold", textColor: INK, fillColor: KVFILL };
+  const bold = (v) => ({ content: v || "—", styles: { fontStyle: "bold", textColor: INK } });
+  const detailRows = [
+    [{ content: "Buyer", styles: kcell }, bold(cn.client), { content: "Credit note no.", styles: kcell }, bold(cnNo)],
+    [{ content: "Buyer TIN", styles: kcell }, cn.buyerTin || c.tin || "—", { content: "Date of issue", styles: kcell }, longDate(cn.date)],
+    [{ content: "Address", styles: kcell }, c.address || "—", { content: "Currency", styles: kcell }, CURRENCY_WORDS[cur] ? `${cur} — ${CURRENCY_WORDS[cur]}` : cur],
+    [{ content: "Attn", styles: kcell }, c.contactPerson || "—", { content: "Invoices credited", styles: kcell }, `${lines.length} EFRIS invoice${lines.length === 1 ? "" : "s"}`],
+  ];
+  const keyW = 96, valW = (pageW - MARGIN * 2 - keyW * 2) / 2;
+  y = runTable(doc, { body: detailRows, startY: y + 2, guard, columnStyles: { 0: { cellWidth: keyW }, 1: { cellWidth: valW }, 2: { cellWidth: keyW }, 3: { cellWidth: valW } } });
+
+  doc.setFont("helvetica", "italic"); doc.setFontSize(9); doc.setTextColor(...BODY);
+  const intro = doc.splitTextToSize(`We have credited your account with the amounts below to correct the following invoice(s) raised in URA EFRIS. The original EFRIS invoices are not altered; this credit note offsets the overcharge.`, pageW - MARGIN * 2);
+  doc.text(intro, MARGIN, y + 16);
+  y += 10 + intro.length * 11;
+
+  // EFRIS invoices credited.
+  const head = ["No", "Invoice date", "EFRIS FDN", "GLA ref", "Reason for credit", `Invoiced (${cur})`, `Correct value (${cur})`, `Credit (${cur})`];
+  const body = lines.map((l, i) => [String(i + 1), voDate(l.invoiceDate), l.fdn || "—", l.glaRef || "—", l.remarks || "", voMoney(l.inv), voMoney(l.ok), { content: voMoney(l.refund), styles: { fontStyle: "bold", textColor: INK } }]);
+  const st = { fontStyle: "bolditalic", halign: "right", textColor: INK };
+  body.push(["", { content: "TOTALS", colSpan: 4, styles: st }, { content: voMoney(tInv), styles: st }, { content: voMoney(tOk), styles: st }, { content: voMoney(tRef), styles: st }]);
+  y = runTable(doc, { head, body, startY: y + 4, guard, columnStyles: { 0: { cellWidth: 22, halign: "center" }, 1: { cellWidth: 58 }, 2: { cellWidth: 72 }, 3: { cellWidth: 52 }, 4: { cellWidth: 115 }, 5: { halign: "right" }, 6: { halign: "right" }, 7: { halign: "right" } } });
+
+  // Total credit + amount in words (same band as the quotation).
+  const words = `${numberToWords(tRef)} ${CURRENCY_WORDS[cur] || cur} only`;
+  const wl = doc.splitTextToSize(words, pageW - MARGIN * 2 - 230);
+  const awY = y + 12, awH = Math.max(30, 14 + wl.length * 12);
+  if (awY + awH > pageH - 60) { doc.addPage(); guard(doc, doc.getNumberOfPages()); }
+  doc.setFillColor(...KVFILL); doc.rect(MARGIN, awY, pageW - MARGIN * 2, awH, "F");
+  doc.setFillColor(...BRAND); doc.rect(MARGIN, awY, 3, awH, "F");
+  doc.setFont("helvetica", "bold"); doc.setFontSize(8.5); doc.setTextColor(...INK);
+  doc.text("Amount in words:", MARGIN + 10, awY + 18);
+  doc.setFont("helvetica", "bolditalic"); doc.setTextColor(...BRAND);
+  doc.text(wl, MARGIN + 92, awY + 18);
+  doc.setFont("helvetica", "bold"); doc.setFontSize(8); doc.setTextColor(...MUTED);
+  doc.text("TOTAL CREDIT", pageW - MARGIN - 10, awY + 12, { align: "right" });
+  doc.setFontSize(12); doc.setTextColor(...BRAND);
+  doc.text(`${cur} ${voMoney(tRef)}`, pageW - MARGIN - 10, awY + 25, { align: "right" });
+  y = awY + awH;
+
+  if (cn.notes && String(cn.notes).trim()) {
+    y = drawSectionHeading(doc, y + 18, "Notes");
+    doc.setFont("helvetica", "normal"); doc.setFontSize(8.6); doc.setTextColor(...BODY);
+    const nl = doc.splitTextToSize(String(cn.notes).trim(), pageW - MARGIN * 2);
+    if (y + 12 + nl.length * 11 > pageH - 60) { doc.addPage(); guard(doc, doc.getNumberOfPages()); y = drawLetterhead(doc) + 10; }
+    doc.text(nl, MARGIN, y + 12); y += 12 + nl.length * 11;
+  }
+
+  // Approved signatory — same block as the quotation; signature & stamp only once issued.
   const sig = SIGNATORIES[0] || {};
-  let sy = y + 40;
-  if (sy + 90 > pageH - 44) { doc.addPage(); guard(doc, doc.getNumberOfPages()); sy = drawLetterhead(doc) + 26; }
-  doc.setFont("helvetica", "bolditalic"); doc.setFontSize(11); doc.setTextColor(...INK);
+  let sy = y + 30;
+  if (sy + 110 > pageH - 44) { doc.addPage(); guard(doc, doc.getNumberOfPages()); sy = drawLetterhead(doc) + 26; }
+  doc.setFont("helvetica", "bolditalic"); doc.setFontSize(10); doc.setTextColor(...INK);
   doc.text("Approved Signatory", MARGIN, sy);
-  doc.setFont("helvetica", "normal"); doc.setFontSize(10.5);
+  const img = issued ? sigImageOf(sig) : null;
+  if (img) drawSigImage(doc, img, MARGIN + 290, sy + 62, 150, 66);
+  doc.setFont("helvetica", "bold"); doc.setFontSize(10); doc.setTextColor(...INK);
   doc.text(String(sig.name || ""), MARGIN, sy + 22);
-  if (sig.title) { doc.setFont("helvetica", "bold"); doc.setFontSize(8.8); doc.setTextColor(...BRAND); doc.text(String(sig.title), MARGIN, sy + 35); }
-  sigContactLines(sig).forEach((line, i) => { doc.setFont("helvetica", "normal"); doc.setFontSize(9.5); doc.setTextColor(...BODY); doc.text(line, MARGIN, sy + 49 + i * 13); });
-  const img = notIssued ? null : sigImageOf(sig);
-  if (img) drawSigImage(doc, img, MARGIN + 250, sy + 54, 150, 64);
-  const sy2 = sy + 49 + sigContactLines(sig).length * 13;
-  if (cn.status === "issued" && cn.issuedBy) { doc.setFont("helvetica", "italic"); doc.setFontSize(8); doc.setTextColor(...MUTED); doc.text(`Issued ${voDate(cn.issuedBy.at)} by ${cn.issuedBy.name}`, MARGIN, sy2 + 4); }
-  if (cn.status === "void" && cn.voided) { doc.setFont("helvetica", "bold"); doc.setFontSize(9); doc.setTextColor(190, 40, 30); doc.text(`VOID — ${cn.voided.reason || ""} (${voDate(cn.voided.at)}, ${cn.voided.name})`, MARGIN, sy2 + 4); }
+  let ly = sy + 22;
+  if (sig.title) { ly += 13; doc.setFont("helvetica", "bold"); doc.setFontSize(8.8); doc.setTextColor(...BRAND); doc.text(String(sig.title), MARGIN, ly); }
+  sigContactLines(sig).forEach((line) => { ly += 12; doc.setFont("helvetica", "normal"); doc.setFontSize(9); doc.setTextColor(...BODY); doc.text(line, MARGIN, ly); });
+  if (!issued) { ly += 14; doc.setFont("helvetica", "italic"); doc.setFontSize(8); doc.setTextColor(...MUTED); doc.text(isVoid ? "Void — not valid" : "Draft — not yet issued", MARGIN, ly); }
 
   drawFooters(doc);
-  if (notIssued) {
+  if (!issued) {
     for (let pg = 1; pg <= doc.getNumberOfPages(); pg++) {
       doc.setPage(pg);
       try { doc.saveGraphicsState(); doc.setGState(new doc.GState({ opacity: 0.1 })); } catch (e) { /* older jsPDF */ }
-      doc.setFont("helvetica", "bold"); doc.setFontSize(120); doc.setTextColor(200, 60, 50);
-      doc.text(cn.status === "void" ? "VOID" : "DRAFT", pageW / 2, pageH / 2 + 40, { align: "center", angle: 25 });
+      doc.setFont("helvetica", "bold"); doc.setFontSize(110); doc.setTextColor(200, 60, 50);
+      doc.text(isVoid ? "VOID" : "DRAFT", pageW / 2, pageH / 2 + 40, { align: "center", angle: 35 });
       try { doc.restoreGraphicsState(); } catch (e) { /* noop */ }
     }
   }
-  doc.save(`Credit-Note-${String(cn.cnNo || cn.id).replace(/[/\\\s]/g, "-")}${cn.status === "draft" ? "-DRAFT" : cn.status === "void" ? "-VOID" : ""}.pdf`);
+  doc.save(`Credit-Note-${String(cnNo).replace(/[/\\\s]/g, "-")}${cn.status === "draft" ? "-DRAFT" : isVoid ? "-VOID" : ""}.pdf`);
 }
 
 /* ---------------------------- purchase order ----------------------------- */
