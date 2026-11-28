@@ -605,11 +605,15 @@ export function creditNoteTotals(c) {
   const lines = (c.lines || []).map((l) => { const inv = Number(l.invoicedAmount) || 0; const ok = Number(l.approvedValue) || 0; return { ...l, refund: Math.max(0, inv - ok) }; });
   return { lines, invoiced: lines.reduce((a, l) => a + (Number(l.invoicedAmount) || 0), 0), approved: lines.reduce((a, l) => a + (Number(l.approvedValue) || 0), 0), refund: lines.reduce((a, l) => a + l.refund, 0) };
 }
-// Next number in the CH-NNN-YY series (as on Global Link's credit notes).
-export function nextCreditNoteNo(existing = []) {
-  const yy = String(new Date().getFullYear()).slice(-2);
-  const nums = (existing || []).map((c) => { const m = /^CH-(\d+)-(\d{2})$/i.exec(String(c.cnNo || "").trim()); return m && m[2] === yy ? Number(m[1]) : 0; });
-  return `CH-${String((nums.length ? Math.max(0, ...nums) : 0) + 1).padStart(3, "0")}-${yy}`;
+// Credit note numbers are system-generated: the lowest free number in the
+// CH-NNN-YY series for the issue year (numbers of voided notes are free again).
+export function nextCreditNoteNo(existing = [], date = new Date().toISOString().slice(0, 10), exceptId = "") {
+  const yy = String(date || "").slice(2, 4) || String(new Date().getFullYear()).slice(-2);
+  const used = new Set((existing || []).filter((c) => c.status !== "void" && c.id !== exceptId).map((c) => {
+    const m = /^CH-(\d+)-(\d{2})$/i.exec(String(c.cnNo || "").trim()); return m && m[2] === yy ? Number(m[1]) : 0;
+  }));
+  let n = 1; while (used.has(n)) n++;
+  return `CH-${String(n).padStart(3, "0")}-${yy}`;
 }
 
 // Demo quotation (mock build only — the live table starts empty): the Global

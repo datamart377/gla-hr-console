@@ -7011,7 +7011,7 @@ function CreditNoteForm({ ctx, id, clientId: presetClientId }) {
   const clients = (store.clients || []).map(normalizeClient);
   const existing = id ? list.find((x) => x.id === id) : null;
   const [f, setF] = useState(() => {
-    const base = existing ? normalizeCreditNote(existing) : normalizeCreditNote({ cnNo: nextCreditNoteNo(list), date: TODAY, clientId: presetClientId || "" });
+    const base = existing ? normalizeCreditNote(existing) : normalizeCreditNote({ date: TODAY, clientId: presetClientId || "" });
     const c = clients.find((x) => x.id === base.clientId);
     return { ...base, client: c ? c.name : base.client, buyerTin: base.buyerTin || (c ? c.tin : "") };
   });
@@ -7021,6 +7021,8 @@ function CreditNoteForm({ ctx, id, clientId: presetClientId }) {
   const pickClient = (cid) => setF((s) => { const c = clients.find((x) => x.id === cid); return { ...s, clientId: cid, client: c ? c.name : "", buyerTin: c ? c.tin : "" }; });
   const t = creditNoteTotals(f);
   const cur = f.currency || "UGX";
+  // System-generated: the lowest free CH-NNN-YY number (assigned by the server on save).
+  const cnNo = existing && f.cnNo && String(f.cnNo).slice(-2) === String(f.date).slice(2, 4) ? f.cnNo : nextCreditNoteNo(list, f.date, existing && existing.id);
   const save = async (issue) => {
     if (!f.clientId) return alert("Choose the buyer (client).");
     for (const [i, l] of f.lines.entries()) {
@@ -7036,10 +7038,11 @@ function CreditNoteForm({ ctx, id, clientId: presetClientId }) {
     const others = list.filter((x) => x.id !== (existing && existing.id) && x.status !== "void");
     const dupFdn = f.lines.map((l) => String(l.fdn).trim()).find((fdn) => others.some((x) => (x.lines || []).some((l) => String(l.fdn).trim() === fdn)));
     if (dupFdn && !window.confirm(`IFRIS invoice ${dupFdn} already has a credit note. Credit it again?`)) return;
-    if (issue && !window.confirm(`Issue credit note ${f.cnNo} to ${f.client}?\n\nRefund: ${cur} ${fmtN(t.refund)}. Once issued it is signed and can't be edited (only voided).`)) return;
+    if (issue && !window.confirm(`Issue credit note ${cnNo} to ${f.client}?\n\nRefund: ${cur} ${fmtN(t.refund)}. Once issued it is signed and can't be edited (only voided).`)) return;
     setBusy(true);
     try {
-      const payload = { cnNo: String(f.cnNo).trim(), clientId: f.clientId, client: f.client, buyerTin: String(f.buyerTin || "").trim(), date: f.date, currency: cur, notes: f.notes || "",
+      // cnNo is only a hint for the offline demo — the server assigns the real number.
+      const payload = { cnNo, clientId: f.clientId, client: f.client, buyerTin: String(f.buyerTin || "").trim(), date: f.date, currency: cur, notes: f.notes || "",
         lines: f.lines.map((l) => ({ ...normalizeCreditNoteLine(l), approvedValue: Number(l.approvedValue) || 0 })), status: issue ? "issued" : "draft", updatedAt: new Date().toISOString() };
       if (existing) await creditNotesApi.update(existing.id, payload);
       else await creditNotesApi.create({ ...payload, createdAt: new Date().toISOString() });
@@ -7049,11 +7052,11 @@ function CreditNoteForm({ ctx, id, clientId: presetClientId }) {
   const th = { fontFamily: "var(--font-mono)", fontSize: 10, letterSpacing: ".04em", textTransform: "uppercase", color: "var(--text-2)", fontWeight: 600, padding: "8px 6px", textAlign: "left", borderBottom: "1px solid var(--border)", whiteSpace: "nowrap" };
   const td = { padding: "5px 6px", borderBottom: "1px solid var(--border)", verticalAlign: "top" };
   return (
-    <Modal wide title={existing ? `Edit credit note ${f.cnNo}` : "New credit note"} sub="Corrects an invoice raised in URA IFRIS — the original invoice is not changed" onClose={() => setModal(null)}
+    <Modal wide title={existing ? `Edit credit note ${cnNo}` : `New credit note ${cnNo}`} sub="Corrects an invoice raised in URA IFRIS — the original invoice is not changed" onClose={() => setModal(null)}
       footer={<><Btn onClick={() => setModal(null)}>Cancel</Btn><Btn disabled={busy} onClick={() => save(false)}>Save draft</Btn><Btn variant="primary" disabled={busy} onClick={() => save(true)}><Check size={15} />{busy ? "Saving…" : "Save & issue"}</Btn></>}>
       <div style={{ display: "flex", flexDirection: "column", gap: 14 }}>
         <div style={formGrid}>
-          <Field label="Credit note no." required hint="Continues the CH-NNN-YY series"><Input value={f.cnNo} onChange={set("cnNo")} className="mono" /></Field>
+          <Field label="Credit note no." required hint={existing ? "Assigned by the system" : "Assigned by the system on save — the lowest free number"}><Input value={cnNo} readOnly disabled className="mono" style={{ fontWeight: 700 }} /></Field>
           <Field label="Issue date" required><Input type="date" value={f.date} onChange={set("date")} /></Field>
           <Field label="Buyer (client)" required><Select value={f.clientId} onChange={(e) => pickClient(e.target.value)} options={[{ value: "", label: "— select client —" }, ...clients.filter((c) => c.status !== "Inactive" || c.id === f.clientId).sort((a, b) => a.name.localeCompare(b.name)).map((c) => ({ value: c.id, label: c.name }))]} /></Field>
           <Field label="Buyer TIN" hint="From the client record — as on the IFRIS invoice"><Input value={f.buyerTin} onChange={set("buyerTin")} className="mono" /></Field>

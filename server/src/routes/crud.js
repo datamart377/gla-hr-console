@@ -133,18 +133,28 @@ async function shapePurchaseOrder(req, patch, existing) {
 // Issued by HR & Admin to correct an invoice raised in URA's IFRIS system. Each
 // line references the IFRIS invoice (FDN + date); the refund is computed here.
 // Draft -> issued (locked, signed) -> void (with a reason). Never edited once issued.
-const CN_NO_RE = /^[A-Za-z0-9][A-Za-z0-9\-\/.]{0,39}$/;
+// Numbers are assigned here: the lowest free CH-NNN-YY for the issue year
+// (a voided note's number is free again). Never taken from the client.
+async function lowestFreeCreditNoteNo(date, exceptId) {
+  const yy = /^\d{4}-/.test(String(date || "")) ? String(date).slice(2, 4) : String(new Date().getFullYear()).slice(-2);
+  const { rows } = await query(
+    `SELECT doc->>'cnNo' AS no FROM credit_notes WHERE COALESCE(doc->>'status','') <> 'void' AND id <> $1`, [exceptId || ""]);
+  const used = new Set(rows.map((r) => { const m = /^CH-(\d+)-(\d{2})$/i.exec(String(r.no || "").trim()); return m && m[2] === yy ? Number(m[1]) : 0; }));
+  let n = 1; while (used.has(n)) n++;
+  return `CH-${String(n).padStart(3, "0")}-${yy}`;
+}
 async function shapeCreditNote(req, patch, existing) {
   const now = new Date().toISOString();
   const me = { by: req.user.empId || "", name: req.user.name || req.user.email || "", role: req.user.role, at: now };
   const out = { ...patch };
   const voidReason = out.voidReason; delete out.voidReason;
   delete out.issuedBy; delete out.voided; delete out.createdBy;
+  delete out.cnNo; // system-generated, never set by the client
   const cur = existing || {};
   const from = existing ? (cur.status || "draft") : null;
   const next = out.status || from || "draft";
   if (!["draft", "issued", "void"].includes(next)) return { error: "Unknown credit note status." };
-  const content = ["cnNo", "clientId", "client", "buyerTin", "date", "currency", "lines", "notes"];
+  const content = ["clientId", "client", "buyerTin", "date", "currency", "lines", "notes"];
   const editsContent = !existing || content.some((k) => k in out && JSON.stringify(out[k]) !== JSON.stringify(cur[k]));
   if (existing && from !== "draft" && editsContent) return { error: "An issued credit note can't be changed. Void it and issue a new one." };
   if (from === "void") return { error: "This credit note has been voided." };
@@ -152,7 +162,6 @@ async function shapeCreditNote(req, patch, existing) {
   if (!existing) out.createdBy = me;
   const doc = { ...cur, ...out };
   if (editsContent || next === "issued") {
-    if (!CN_NO_RE.test(String(doc.cnNo || "").trim())) return { error: "Enter the credit note number (e.g. CH-001-26)." };
     const { rows: cl } = await query(`SELECT doc FROM clients WHERE id = $1`, [doc.clientId || ""]);
     if (!cl.length) return { error: "Choose the client (buyer) from the Client register." };
     out.client = cl[0].doc.name || doc.client || "";
@@ -172,9 +181,10 @@ async function shapeCreditNote(req, patch, existing) {
     }
     out.lines = clean;
     out.refundTotal = clean.reduce((a, l) => a + l.refund, 0);
-    out.cnNo = String(doc.cnNo).trim();
-    const dup = await query(`SELECT id FROM credit_notes WHERE lower(doc->>'cnNo') = lower($1) AND id <> $2 AND COALESCE(doc->>'status','') <> 'void'`, [out.cnNo, existing ? cur.id || "" : ""]);
-    if (dup.rows.length) return { error: `Credit note number ${out.cnNo} is already used.` };
+    // Assign the number on creation; keep it unless the draft's issue year changes.
+    const yy = String(doc.date || "").slice(2, 4);
+    const keep = existing && cur.cnNo && String(cur.cnNo).slice(-2) === yy;
+    out.cnNo = keep ? cur.cnNo : await lowestFreeCreditNoteNo(doc.date, existing ? cur.id : "");
   }
   if (next === "issued" && from !== "issued") out.issuedBy = me;
   if (next === "void" && from !== "void") {
