@@ -7245,8 +7245,8 @@ function ClientRegister({ ctx }) {
                   ? <Btn size="sm" variant="success" onClick={() => toggleActive(c)} title="Reactivate — allow new quotations"><Check size={13} />Activate</Btn>
                   : <Btn size="sm" variant="warning" onClick={() => toggleActive(c)} title="Deactivate — no new quotations"><Ban size={13} />Deactivate</Btn>)}
                 {manage && <Btn size="sm" onClick={() => setModal(() => (cc) => <ClientForm ctx={cc} id={c.id} />)} title="Edit"><Pencil size={13} /></Btn>}
-                {isHrOrAdmin(ctx) && canDo(ctx, "deleteRecords") && (stats[c.id].n
-                  ? <Btn size="sm" disabled title="Has quotations — deactivate instead"><Trash2 size={13} /></Btn>
+                {isHrOrAdmin(ctx) && canDo(ctx, "deleteRecords") && (stats[c.id].n || (store.creditNotes || []).some((x) => x.clientId === c.id)
+                  ? <Btn size="sm" disabled title={stats[c.id].n ? "Has quotations — deactivate instead" : "Has credit notes — deactivate instead"}><Trash2 size={13} /></Btn>
                   : <Btn size="sm" onClick={() => setModal(() => (cc) => <ConfirmDelete ctx={cc} api={clientsApi} id={c.id} label={c.name} />)} title="Delete"><Trash2 size={13} /></Btn>)}
               </div>
             ) },
@@ -11254,7 +11254,13 @@ function ConfirmDelete({ ctx, api, id, label, cleanup, warning }) {
   // without the "Delete records" permission can never complete a delete, even
   // if a delete control somehow reaches this dialog.
   const allowed = canDo(ctx, "deleteRecords");
-  const remove = async () => { if (!allowed) return; await api.remove(id); if (cleanup) { try { await cleanup(); } catch { /* best effort */ } } await ctx.reload(); ctx.setModal(null); };
+  const remove = async () => {
+    if (!allowed) return;
+    try { await api.remove(id); }
+    catch (e) { alert("Couldn't delete “" + label + "”.\n\n" + (e && e.message ? e.message : "Please try again.")); return; }
+    if (cleanup) { try { await cleanup(); } catch { /* best effort */ } }
+    await ctx.reload(); ctx.setModal(null);
+  };
   if (!allowed) {
     return (
       <Modal title="Deletion not permitted" sub={label} onClose={() => ctx.setModal(null)}

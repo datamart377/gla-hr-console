@@ -143,6 +143,21 @@ async function lowestFreeCreditNoteNo(date, exceptId) {
   let n = 1; while (used.has(n)) n++;
   return `CN-${String(n).padStart(3, "0")}-${yy}`;
 }
+// Credit note numbers are "lowest free" — serialise saves so two people saving
+// at the same moment can't both be given the same number. The lock is held
+// until the response is sent (the row is written by then).
+let cnLockTail = Promise.resolve();
+function holdCreditNoteLock(res) {
+  let release;
+  const mine = new Promise((r) => { release = r; });
+  const wait = cnLockTail;
+  cnLockTail = cnLockTail.then(() => mine);
+  let done = false;
+  const free = () => { if (!done) { done = true; release(); } };
+  res.on("finish", free); res.on("close", free);
+  setTimeout(free, 15000).unref?.(); // never wedge on a stuck request
+  return wait;
+}
 async function shapeCreditNote(req, patch, existing) {
   const now = new Date().toISOString();
   const me = { by: req.user.empId || "", name: req.user.name || req.user.email || "", role: req.user.role, at: now };
@@ -606,6 +621,7 @@ export function crudRouter(table) {
       }
       if (table === "credit_notes") {
         if (!isHrAdmin(req)) return res.status(403).json({ error: "Only HR & Admin can create credit notes." });
+        await holdCreditNoteLock(res);
         const shaped = await shapeCreditNote(req, body, null);
         if (shaped.error) return res.status(400).json({ error: shaped.error });
         Object.keys(body).forEach((k) => { if (k !== "id") delete body[k]; }); Object.assign(body, shaped.out);
@@ -706,6 +722,7 @@ export function crudRouter(table) {
       }
       if (table === "credit_notes") {
         if (!isHrAdmin(req)) return res.status(403).json({ error: "Only HR & Admin can change credit notes." });
+        await holdCreditNoteLock(res);
         const cur = await query(`SELECT id, doc FROM credit_notes WHERE id = $1`, [req.params.id]);
         if (!cur.rows.length) return res.status(404).json({ error: "Record not found." });
         const shaped = await shapeCreditNote(req, patch, { ...(cur.rows[0].doc || {}), id: cur.rows[0].id });
@@ -760,6 +777,8 @@ export function crudRouter(table) {
       if (table === "clients") {
         const used = await query(`SELECT count(*)::int AS n FROM quotations WHERE doc->>'clientId' = $1`, [req.params.id]);
         if (used.rows[0].n) return res.status(409).json({ error: `This client has ${used.rows[0].n} quotation(s) on record and can't be deleted. Mark the client Inactive instead.` });
+        const cns = await query(`SELECT count(*)::int AS n FROM credit_notes WHERE doc->>'clientId' = $1`, [req.params.id]);
+        if (cns.rows[0].n) return res.status(409).json({ error: `This client has ${cns.rows[0].n} credit note(s) on record and can't be deleted. Mark the client Inactive instead.` });
       }
       const { rowCount } = await query(`DELETE FROM ${table} WHERE id = $1`, [req.params.id]);
       if (!rowCount) return res.status(404).json({ error: "Record not found." });
