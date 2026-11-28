@@ -133,12 +133,13 @@ async function shapePurchaseOrder(req, patch, existing) {
 // Issued by HR & Admin to correct an invoice raised in URA's EFRIS system. Each
 // line references the EFRIS invoice (FDN + date); the refund is computed here.
 // Draft -> issued (locked, signed) -> void (with a reason). Never edited once issued.
-// Numbers are assigned here: the lowest free CN-NNN-YY for the issue year
-// (a voided note's number is free again). Never taken from the client.
+// Numbers are assigned here: the next CN-NNN-YY for the issue year — the lowest
+// number not held by any credit note on record (voided notes keep theirs, so a
+// number is never used twice). Never taken from the client.
 async function lowestFreeCreditNoteNo(date, exceptId) {
   const yy = /^\d{4}-/.test(String(date || "")) ? String(date).slice(2, 4) : String(new Date().getFullYear()).slice(-2);
   const { rows } = await query(
-    `SELECT doc->>'cnNo' AS no FROM credit_notes WHERE COALESCE(doc->>'status','') <> 'void' AND id <> $1`, [exceptId || ""]);
+    `SELECT doc->>'cnNo' AS no FROM credit_notes WHERE id <> $1`, [exceptId || ""]);
   const used = new Set(rows.map((r) => { const m = /^C[NH]-(\d+)-(\d{2})$/i.exec(String(r.no || "").trim()); return m && m[2] === yy ? Number(m[1]) : 0; }));
   let n = 1; while (used.has(n)) n++;
   return `CN-${String(n).padStart(3, "0")}-${yy}`;
