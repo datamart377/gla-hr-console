@@ -755,7 +755,7 @@ export function downloadCreditNotePdf(cn, client = null) {
     [{ content: "Buyer", styles: kcell }, bold(cn.client), { content: "Credit note no.", styles: kcell }, bold(cnNo)],
     [{ content: "Buyer TIN", styles: kcell }, cn.buyerTin || c.tin || "—", { content: "Date of issue", styles: kcell }, longDate(cn.date)],
     [{ content: "Address", styles: kcell }, c.address || "—", { content: "Currency", styles: kcell }, CURRENCY_WORDS[cur] ? `${cur} — ${CURRENCY_WORDS[cur]}` : cur],
-    [{ content: "Attn", styles: kcell }, c.contactPerson || "—", { content: "Invoices credited", styles: kcell }, `${lines.length} EFRIS invoice${lines.length === 1 ? "" : "s"}`],
+    [{ content: "Attn", styles: kcell }, cn.attn || "—", { content: "Invoices credited", styles: kcell }, `${lines.length} EFRIS invoice${lines.length === 1 ? "" : "s"}`],
   ];
   const keyW = 96, valW = (pageW - MARGIN * 2 - keyW * 2) / 2;
   y = runTable(doc, { body: detailRows, startY: y + 2, guard, columnStyles: { 0: { cellWidth: keyW }, 1: { cellWidth: valW }, 2: { cellWidth: keyW }, 3: { cellWidth: valW } } });

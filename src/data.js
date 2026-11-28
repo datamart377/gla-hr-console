@@ -591,7 +591,7 @@ export function normalizeCreditNoteLine(l = {}) {
 export function normalizeCreditNote(c = {}) {
   const lines = (Array.isArray(c.lines) ? c.lines : []).map(normalizeCreditNoteLine);
   return {
-    id: c.id, cnNo: c.cnNo || "", clientId: c.clientId || "", client: c.client || "", buyerTin: c.buyerTin || "",
+    id: c.id, cnNo: c.cnNo || "", clientId: c.clientId || "", client: c.client || "", buyerTin: c.buyerTin || "", attn: c.attn || "",
     date: c.date || new Date().toISOString().slice(0, 10), currency: c.currency || "UGX",
     lines: lines.length ? lines : [normalizeCreditNoteLine({})],
     notes: c.notes || "",

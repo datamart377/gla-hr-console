@@ -154,7 +154,8 @@ async function shapeCreditNote(req, patch, existing) {
   const from = existing ? (cur.status || "draft") : null;
   const next = out.status || from || "draft";
   if (!["draft", "issued", "void"].includes(next)) return { error: "Unknown credit note status." };
-  const content = ["clientId", "client", "buyerTin", "date", "currency", "lines", "notes"];
+  const content = ["clientId", "client", "buyerTin", "attn", "date", "currency", "lines", "notes"];
+  if ("attn" in out) out.attn = String(out.attn || "").trim().slice(0, 120);
   const editsContent = !existing || content.some((k) => k in out && JSON.stringify(out[k]) !== JSON.stringify(cur[k]));
   if (existing && from !== "draft" && editsContent) return { error: "An issued credit note can't be changed. Void it and issue a new one." };
   if (from === "void") return { error: "This credit note has been voided." };
@@ -167,6 +168,7 @@ async function shapeCreditNote(req, patch, existing) {
     out.client = cl[0].doc.name || doc.client || "";
     // The buyer TIN always comes from the client record, never typed on the note.
     out.buyerTin = String(cl[0].doc.tin || "").trim();
+    if (next === "issued" && !String(doc.attn || "").trim()) return { error: "Enter who the credit note is for at the client (Attn)." };
     if (next === "issued" && !out.buyerTin) return { error: `${out.client || "This client"} has no TIN on record. Add the TIN in the Client register before issuing the credit note.` };
     const lines = Array.isArray(doc.lines) ? doc.lines : [];
     if (!lines.length) return { error: "Add at least one EFRIS invoice to credit." };

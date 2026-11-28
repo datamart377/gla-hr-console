@@ -6928,7 +6928,7 @@ function excelCreditNote(ctx, raw) {
   downloadScheduleXlsx({
     title: `CREDIT NOTE: ${cn.cnNo}${cn.status === "draft" ? " (DRAFT)" : cn.status === "void" ? " (VOID)" : ""}`, eyebrow: "CREDIT NOTE",
     subtitle: `${cn.cnNo} · ${cn.client || ""}`,
-    meta: [`BUYER: ${(cn.client || "").toUpperCase()}${cn.buyerTin ? `    TIN: ${cn.buyerTin}` : ""}`, `Issue date: ${fmtDate(cn.date)}    Print date: ${fmtDateLong(TODAY)}`,
+    meta: [`BUYER: ${(cn.client || "").toUpperCase()}${cn.buyerTin ? `    TIN: ${cn.buyerTin}` : ""}${cn.attn ? `    Attn: ${cn.attn}` : ""}`, `Issue date: ${fmtDate(cn.date)}    Print date: ${fmtDateLong(TODAY)}`,
       `Amount in words: ${poAmountWords(t.refund)} ${QUOTE_CURRENCY_WORDS[cur] || cur} only`, "Offsets the EFRIS invoices listed; the original invoices are not altered."],
     columns: [
       { header: "No", width: 5 }, { header: "Date", width: 12 }, { header: "FDN", width: 18 }, { header: "TIN", width: 13 }, { header: "Credit Note Remarks", width: 40, wrap: true },
@@ -7016,12 +7016,17 @@ function CreditNoteForm({ ctx, id, clientId: presetClientId }) {
   const [f, setF] = useState(() => {
     const base = existing ? normalizeCreditNote(existing) : normalizeCreditNote({ date: TODAY, clientId: presetClientId || "" });
     const c = clients.find((x) => x.id === base.clientId);
-    return { ...base, client: c ? c.name : base.client };
+    return { ...base, client: c ? c.name : base.client, attn: existing ? base.attn : (base.attn || (c ? c.contactPerson : "")) };
   });
   const [busy, setBusy] = useState(false);
   const set = (k) => (e) => setF((s) => ({ ...s, [k]: e.target.value }));
   const setLine = (i, k, v) => setF((s) => ({ ...s, lines: s.lines.map((l, j) => (j === i ? { ...l, [k]: v } : l)) }));
-  const pickClient = (cid) => setF((s) => { const c = clients.find((x) => x.id === cid); return { ...s, clientId: cid, client: c ? c.name : "" }; });
+  // Attn defaults to the client's contact person but can be typed over.
+  const pickClient = (cid) => setF((s) => {
+    const c = clients.find((x) => x.id === cid); const prev = clients.find((x) => x.id === s.clientId);
+    const attnWasDefault = !String(s.attn || "").trim() || (prev && s.attn === prev.contactPerson);
+    return { ...s, clientId: cid, client: c ? c.name : "", attn: attnWasDefault ? (c ? c.contactPerson : "") : s.attn };
+  });
   // The buyer TIN is read straight from the client record (not typed here).
   const selClient = clients.find((x) => x.id === f.clientId) || null;
   const buyerTin = selClient ? String(selClient.tin || "").trim() : "";
@@ -7031,6 +7036,7 @@ function CreditNoteForm({ ctx, id, clientId: presetClientId }) {
   const cnNo = existing && f.cnNo && String(f.cnNo).slice(-2) === String(f.date).slice(2, 4) ? f.cnNo : nextCreditNoteNo(list, f.date, existing && existing.id);
   const save = async (issue) => {
     if (!f.clientId) return alert("Choose the buyer (client).");
+    if (issue && !String(f.attn || "").trim()) return alert("Enter who the credit note is for at the client (Attn).");
     if (issue && !buyerTin) return alert(`${f.client || "This client"} has no TIN on record.\n\nAdd the TIN in the Client register before issuing the credit note.`);
     for (const [i, l] of f.lines.entries()) {
       const n = i + 1;
@@ -7049,7 +7055,7 @@ function CreditNoteForm({ ctx, id, clientId: presetClientId }) {
     setBusy(true);
     try {
       // cnNo is only a hint for the offline demo — the server assigns the real number.
-      const payload = { cnNo, clientId: f.clientId, client: f.client, buyerTin, date: f.date, currency: cur, notes: f.notes || "",
+      const payload = { cnNo, clientId: f.clientId, client: f.client, buyerTin, attn: String(f.attn || "").trim(), date: f.date, currency: cur, notes: f.notes || "",
         lines: f.lines.map((l) => ({ ...normalizeCreditNoteLine(l), approvedValue: Number(l.approvedValue) || 0 })), status: issue ? "issued" : "draft", updatedAt: new Date().toISOString() };
       if (existing) await creditNotesApi.update(existing.id, payload);
       else await creditNotesApi.create({ ...payload, createdAt: new Date().toISOString() });
@@ -7070,6 +7076,7 @@ function CreditNoteForm({ ctx, id, clientId: presetClientId }) {
             <Input value={f.clientId ? (buyerTin || "") : ""} readOnly disabled className="mono" placeholder={f.clientId ? "No TIN on record" : "—"} />
             {f.clientId && !buyerTin && <div style={{ marginTop: 6, fontSize: 12, color: "var(--danger, #b42318)" }}>This client has no TIN on record. Add it in the Client register before issuing.</div>}
           </Field>
+          <Field label="Attn" required hint="The person at the client this credit note is addressed to"><Input value={f.attn} onChange={set("attn")} placeholder={selClient && selClient.contactPerson ? selClient.contactPerson : "Contact person"} /></Field>
           <Field label="Currency"><Select value={f.currency} onChange={set("currency")} options={PO_CURRENCIES.map((c) => ({ value: c, label: `${c} — ${QUOTE_CURRENCY_WORDS[c] || c}` }))} /></Field>
         </div>
         <Card style={{ padding: 0 }}>
@@ -7124,7 +7131,7 @@ function CreditNotePreview({ ctx, cn: raw }) {
       </>}>
       <div style={{ display: "flex", gap: 8, flexWrap: "wrap", marginBottom: 12, alignItems: "center" }}>
         <Pill tone={creditNoteStatusTone(c.status)}>{creditNoteStatusLabel(c.status)}</Pill>
-        <span style={{ fontSize: 12.5, color: "var(--text-2)" }}>Issue date {fmtDate(c.date)}{c.buyerTin ? ` · Buyer TIN ${c.buyerTin}` : ""}{c.issuedBy ? ` · issued by ${c.issuedBy.name} ${fmtDate(c.issuedBy.at)}` : ""}</span>
+        <span style={{ fontSize: 12.5, color: "var(--text-2)" }}>Issue date {fmtDate(c.date)}{c.buyerTin ? ` · Buyer TIN ${c.buyerTin}` : ""}{c.attn ? ` · Attn ${c.attn}` : ""}{c.issuedBy ? ` · issued by ${c.issuedBy.name} ${fmtDate(c.issuedBy.at)}` : ""}</span>
       </div>
       {c.status === "void" && c.voided && <Banner Icon={Ban} tone="warning"><b>Voided</b> by {c.voided.name} on {fmtDate(c.voided.at)}: {c.voided.reason}</Banner>}
       <div style={{ overflowX: "auto" }}>
