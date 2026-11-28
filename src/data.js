@@ -606,14 +606,14 @@ export function creditNoteTotals(c) {
   return { lines, invoiced: lines.reduce((a, l) => a + (Number(l.invoicedAmount) || 0), 0), approved: lines.reduce((a, l) => a + (Number(l.approvedValue) || 0), 0), refund: lines.reduce((a, l) => a + l.refund, 0) };
 }
 // Credit note numbers are system-generated: the lowest free number in the
-// CH-NNN-YY series for the issue year (numbers of voided notes are free again).
+// CN-NNN-YY series for the issue year (numbers of voided notes are free again).
 export function nextCreditNoteNo(existing = [], date = new Date().toISOString().slice(0, 10), exceptId = "") {
   const yy = String(date || "").slice(2, 4) || String(new Date().getFullYear()).slice(-2);
   const used = new Set((existing || []).filter((c) => c.status !== "void" && c.id !== exceptId).map((c) => {
-    const m = /^CH-(\d+)-(\d{2})$/i.exec(String(c.cnNo || "").trim()); return m && m[2] === yy ? Number(m[1]) : 0;
+    const m = /^C[NH]-(\d+)-(\d{2})$/i.exec(String(c.cnNo || "").trim()); return m && m[2] === yy ? Number(m[1]) : 0;
   }));
   let n = 1; while (used.has(n)) n++;
-  return `CH-${String(n).padStart(3, "0")}-${yy}`;
+  return `CN-${String(n).padStart(3, "0")}-${yy}`;
 }
 
 // Demo quotation (mock build only — the live table starts empty): the Global
@@ -624,7 +624,7 @@ data.clients = [
 ];
 
 data.creditNotes = [
-  normalizeCreditNote({ id: "CN-0001", cnNo: "CH-001-26", clientId: "CLI-002", client: "TotalEnergies Marketing Uganda", buyerTin: "1000024845", date: "2026-03-02", currency: "UGX", status: "issued",
+  normalizeCreditNote({ id: "CN-0001", cnNo: "CN-001-26", clientId: "CLI-002", client: "TotalEnergies Marketing Uganda", buyerTin: "1000024845", date: "2026-03-02", currency: "UGX", status: "issued",
     lines: [{ invoiceDate: "2025-07-29", fdn: "1252628500771", glaRef: "INV000301", remarks: "Over invoiced above the approved engineer's invoice value", invoicedAmount: 32119600, approvedValue: 31523700 }],
     issuedBy: { name: "Sarah Nakato", role: "hr", at: "2026-03-02T09:00:00Z" } }),
 ];

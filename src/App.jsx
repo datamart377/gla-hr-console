@@ -7027,7 +7027,7 @@ function CreditNoteForm({ ctx, id, clientId: presetClientId }) {
   const buyerTin = selClient ? String(selClient.tin || "").trim() : "";
   const t = creditNoteTotals(f);
   const cur = f.currency || "UGX";
-  // System-generated: the lowest free CH-NNN-YY number (assigned by the server on save).
+  // System-generated: the lowest free CN-NNN-YY number (assigned by the server on save).
   const cnNo = existing && f.cnNo && String(f.cnNo).slice(-2) === String(f.date).slice(2, 4) ? f.cnNo : nextCreditNoteNo(list, f.date, existing && existing.id);
   const save = async (issue) => {
     if (!f.clientId) return alert("Choose the buyer (client).");
