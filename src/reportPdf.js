@@ -747,14 +747,14 @@ export function downloadCreditNotePdf(cn, client = null) {
 
   let y = drawLetterhead(doc);
   drawTopRightQR(doc, [`${COMPANY.name} — CREDIT NOTE`, `No: ${cnNo}`, `Buyer: ${cn.client || "-"}`, `Credit: ${cur} ${voMoney(tRef)}`, `EFRIS FDN: ${lines.map((l) => l.fdn).filter(Boolean).join(", ") || "-"}`, `Date: ${voDate(cn.date)}`, `Status: ${isVoid ? "VOID" : issued ? "Issued" : "Draft"}`].join("\n"));
-  const approvedLine = issued && cn.issuedBy && cn.issuedBy.name ? [`Issued by ${cn.issuedBy.name} (HR & Admin) · ${voDate(cn.issuedBy.at)}`] : [];
+  const approvedLine = issued && cn.issuedBy && cn.issuedBy.name ? [`Issued by ${cn.issuedBy.name} · ${voDate(cn.issuedBy.at)}`] : [];
   y = drawTitleBlock(doc, y, { eyebrow: "Accounts · Credit note", title: `CREDIT NOTE${isVoid ? " — VOID" : issued ? "" : " — DRAFT"}`, subtitle: null, meta: approvedLine, reference: cnNo });
 
   // Status banner for anything that isn't a final, issued note.
   if (!issued) {
     const msg = isVoid
       ? `VOID${cn.voided && cn.voided.reason ? " — " + cn.voided.reason : ""}${cn.voided ? ` (${voDate(cn.voided.at)}, ${cn.voided.name || ""})` : ""}. This credit note is cancelled and has no effect.`
-      : "DRAFT — not yet issued by HR & Admin. Not valid as a credit note until issued.";
+      : "DRAFT — not yet issued. Not valid as a credit note until issued.";
     doc.setFillColor(253, 236, 234); doc.setDrawColor(200, 60, 50); doc.setLineWidth(0.8);
     doc.rect(MARGIN, y + 2, pageW - MARGIN * 2, 22, "FD");
     doc.setFont("helvetica", "bold"); doc.setFontSize(9); doc.setTextColor(170, 40, 30);
