@@ -165,6 +165,9 @@ async function shapeCreditNote(req, patch, existing) {
     const { rows: cl } = await query(`SELECT doc FROM clients WHERE id = $1`, [doc.clientId || ""]);
     if (!cl.length) return { error: "Choose the client (buyer) from the Client register." };
     out.client = cl[0].doc.name || doc.client || "";
+    // The buyer TIN always comes from the client record, never typed on the note.
+    out.buyerTin = String(cl[0].doc.tin || "").trim();
+    if (next === "issued" && !out.buyerTin) return { error: `${out.client || "This client"} has no TIN on record. Add the TIN in the Client register before issuing the credit note.` };
     const lines = Array.isArray(doc.lines) ? doc.lines : [];
     if (!lines.length) return { error: "Add at least one EFRIS invoice to credit." };
     const clean = [];

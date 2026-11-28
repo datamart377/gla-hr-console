@@ -7016,18 +7016,22 @@ function CreditNoteForm({ ctx, id, clientId: presetClientId }) {
   const [f, setF] = useState(() => {
     const base = existing ? normalizeCreditNote(existing) : normalizeCreditNote({ date: TODAY, clientId: presetClientId || "" });
     const c = clients.find((x) => x.id === base.clientId);
-    return { ...base, client: c ? c.name : base.client, buyerTin: base.buyerTin || (c ? c.tin : "") };
+    return { ...base, client: c ? c.name : base.client };
   });
   const [busy, setBusy] = useState(false);
   const set = (k) => (e) => setF((s) => ({ ...s, [k]: e.target.value }));
   const setLine = (i, k, v) => setF((s) => ({ ...s, lines: s.lines.map((l, j) => (j === i ? { ...l, [k]: v } : l)) }));
-  const pickClient = (cid) => setF((s) => { const c = clients.find((x) => x.id === cid); return { ...s, clientId: cid, client: c ? c.name : "", buyerTin: c ? c.tin : "" }; });
+  const pickClient = (cid) => setF((s) => { const c = clients.find((x) => x.id === cid); return { ...s, clientId: cid, client: c ? c.name : "" }; });
+  // The buyer TIN is read straight from the client record (not typed here).
+  const selClient = clients.find((x) => x.id === f.clientId) || null;
+  const buyerTin = selClient ? String(selClient.tin || "").trim() : "";
   const t = creditNoteTotals(f);
   const cur = f.currency || "UGX";
   // System-generated: the lowest free CH-NNN-YY number (assigned by the server on save).
   const cnNo = existing && f.cnNo && String(f.cnNo).slice(-2) === String(f.date).slice(2, 4) ? f.cnNo : nextCreditNoteNo(list, f.date, existing && existing.id);
   const save = async (issue) => {
     if (!f.clientId) return alert("Choose the buyer (client).");
+    if (issue && !buyerTin) return alert(`${f.client || "This client"} has no TIN on record.\n\nAdd the TIN in the Client register before issuing the credit note.`);
     for (const [i, l] of f.lines.entries()) {
       const n = i + 1;
       if (!String(l.fdn).trim()) return alert(`Line ${n}: enter the EFRIS invoice number (FDN).`);
@@ -7045,7 +7049,7 @@ function CreditNoteForm({ ctx, id, clientId: presetClientId }) {
     setBusy(true);
     try {
       // cnNo is only a hint for the offline demo — the server assigns the real number.
-      const payload = { cnNo, clientId: f.clientId, client: f.client, buyerTin: String(f.buyerTin || "").trim(), date: f.date, currency: cur, notes: f.notes || "",
+      const payload = { cnNo, clientId: f.clientId, client: f.client, buyerTin, date: f.date, currency: cur, notes: f.notes || "",
         lines: f.lines.map((l) => ({ ...normalizeCreditNoteLine(l), approvedValue: Number(l.approvedValue) || 0 })), status: issue ? "issued" : "draft", updatedAt: new Date().toISOString() };
       if (existing) await creditNotesApi.update(existing.id, payload);
       else await creditNotesApi.create({ ...payload, createdAt: new Date().toISOString() });
@@ -7062,7 +7066,10 @@ function CreditNoteForm({ ctx, id, clientId: presetClientId }) {
           <Field label="Credit note no." required hint={existing ? "Assigned by the system" : "Assigned by the system on save — the lowest free number"}><Input value={cnNo} readOnly disabled className="mono" style={{ fontWeight: 700 }} /></Field>
           <Field label="Issue date" required><Input type="date" value={f.date} onChange={set("date")} /></Field>
           <Field label="Buyer (client)" required><Select value={f.clientId} onChange={(e) => pickClient(e.target.value)} options={[{ value: "", label: "— select client —" }, ...clients.filter((c) => c.status !== "Inactive" || c.id === f.clientId).sort((a, b) => a.name.localeCompare(b.name)).map((c) => ({ value: c.id, label: c.name }))]} /></Field>
-          <Field label="Buyer TIN" hint="From the client record — as on the EFRIS invoice"><Input value={f.buyerTin} onChange={set("buyerTin")} className="mono" /></Field>
+          <Field label="Buyer TIN" hint={!f.clientId ? "Filled in from the client record once you choose the buyer" : buyerTin ? "From the client record — edit it in the Client register" : undefined}>
+            <Input value={f.clientId ? (buyerTin || "") : ""} readOnly disabled className="mono" placeholder={f.clientId ? "No TIN on record" : "—"} />
+            {f.clientId && !buyerTin && <div style={{ marginTop: 6, fontSize: 12, color: "var(--danger, #b42318)" }}>This client has no TIN on record. Add it in the Client register before issuing.</div>}
+          </Field>
           <Field label="Currency"><Select value={f.currency} onChange={set("currency")} options={PO_CURRENCIES.map((c) => ({ value: c, label: `${c} — ${QUOTE_CURRENCY_WORDS[c] || c}` }))} /></Field>
         </div>
         <Card style={{ padding: 0 }}>
