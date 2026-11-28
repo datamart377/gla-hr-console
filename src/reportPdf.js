@@ -132,6 +132,19 @@ function drawSigImage(doc, img, cx, baseY, maxW, maxH) {
   } catch (e) { return false; } // a bad image never blocks the document
 }
 
+// Signature & stamp placed immediately right of the signatory's name, its foot
+// resting just above the Email line (Approved Signatory blocks).
+function drawSigBesideName(doc, img, nameRightX, baseY, maxW, maxH) {
+  try {
+    const p = doc.getImageProperties(img);
+    const ratio = p.width / p.height || 1.8;
+    let h = maxH, w = h * ratio;
+    if (w > maxW) { w = maxW; h = w / ratio; }
+    doc.addImage(img, /jpe?g/i.test(p.fileType || "") ? "JPEG" : "PNG", nameRightX + 8, baseY - h, w, h);
+    return true;
+  } catch (e) { return false; }
+}
+
 function drawSignatories(doc, startY, signatories) {
   const pageW = doc.internal.pageSize.getWidth();
   doc.setFont("helvetica", "bold");
@@ -610,12 +623,13 @@ export function downloadQuotationPdf(q) {
   doc.setFont("helvetica", "bolditalic"); doc.setFontSize(10); doc.setTextColor(...INK);
   doc.text("Approved Signatory", MARGIN, sy);
   const img = draft ? null : sigImageOf(sig);
-  if (img) drawSigImage(doc, img, MARGIN + 290, sy + 62, 150, 66);
   doc.setFont("helvetica", "bold"); doc.setFontSize(10); doc.setTextColor(...INK);
   doc.text(String(sig.name || ""), MARGIN, sy + 22);
-  let ly = sy + 22;
+  const nameRight = MARGIN + doc.getTextWidth(String(sig.name || ""));
+  let ly = sy + 22, emailY = 0;
   if (sig.title) { ly += 13; doc.setFont("helvetica", "bold"); doc.setFontSize(8.8); doc.setTextColor(...BRAND); doc.text(String(sig.title), MARGIN, ly); }
-  sigContactLines(sig).forEach((line) => { ly += 12; doc.setFont("helvetica", "normal"); doc.setFontSize(9); doc.setTextColor(...BODY); doc.text(line, MARGIN, ly); });
+  sigContactLines(sig).forEach((line) => { ly += 12; doc.setFont("helvetica", "normal"); doc.setFontSize(9); doc.setTextColor(...BODY); doc.text(line, MARGIN, ly); if (/^Email:/.test(line)) emailY = ly; });
+  if (img) drawSigBesideName(doc, img, nameRight, emailY ? emailY - 9 : ly + 2, 150, 66);
   if (draft) { ly += 14; doc.setFont("helvetica", "italic"); doc.setFontSize(8); doc.setTextColor(...MUTED); doc.text(q.status === "pending_approval" ? "Draft — awaiting HR & Admin approval" : "Draft — not yet issued", MARGIN, ly); }
 
   drawFooters(doc);
@@ -807,12 +821,13 @@ export function downloadCreditNotePdf(cn, client = null) {
   doc.setFont("helvetica", "bolditalic"); doc.setFontSize(10); doc.setTextColor(...INK);
   doc.text("Approved Signatory", MARGIN, sy);
   const img = issued ? sigImageOf(sig) : null;
-  if (img) drawSigImage(doc, img, MARGIN + 290, sy + 62, 150, 66);
   doc.setFont("helvetica", "bold"); doc.setFontSize(10); doc.setTextColor(...INK);
   doc.text(String(sig.name || ""), MARGIN, sy + 22);
-  let ly = sy + 22;
+  const nameRight = MARGIN + doc.getTextWidth(String(sig.name || ""));
+  let ly = sy + 22, emailY = 0;
   if (sig.title) { ly += 13; doc.setFont("helvetica", "bold"); doc.setFontSize(8.8); doc.setTextColor(...BRAND); doc.text(String(sig.title), MARGIN, ly); }
-  sigContactLines(sig).forEach((line) => { ly += 12; doc.setFont("helvetica", "normal"); doc.setFontSize(9); doc.setTextColor(...BODY); doc.text(line, MARGIN, ly); });
+  sigContactLines(sig).forEach((line) => { ly += 12; doc.setFont("helvetica", "normal"); doc.setFontSize(9); doc.setTextColor(...BODY); doc.text(line, MARGIN, ly); if (/^Email:/.test(line)) emailY = ly; });
+  if (img) drawSigBesideName(doc, img, nameRight, emailY ? emailY - 9 : ly + 2, 150, 66);
   if (!issued) { ly += 14; doc.setFont("helvetica", "italic"); doc.setFontSize(8); doc.setTextColor(...MUTED); doc.text(isVoid ? "Void — not valid" : "Draft — not yet issued", MARGIN, ly); }
 
   drawFooters(doc);
