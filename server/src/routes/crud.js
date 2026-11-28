@@ -369,7 +369,7 @@ const STAFF_UPDATE_FIELDS = {
   // change log. Mirrors PROFILE_*_FIELDS in the web client.
   employees: new Set([
     "firstName", "lastName", "gender", "dob", "nationalId", "maritalStatus", "religion", "disability", "nationality",
-    "phone", "email", "address", "fileNumber", "tin", "nssfNumber", "bankName", "bankAccount", "bankBranch",
+    "phone", "phone2", "email", "address", "fileNumber", "tin", "nssfNumber", "bankName", "bankAccount", "bankBranch",
     "emergencyName", "emergencyRelation", "emergencyPhone", "nextOfKinName", "nextOfKinDetails",
     "origin", "residence", "contact",
     "academicQualifications", "bankDetails", "employmentHistory", "professionalSpecialization", "professionalMembership", "children", "nextOfKin",

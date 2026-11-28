@@ -247,7 +247,7 @@ const staffDefaults = () => ({
   terms: { terms: "N/A", startDate: "", endDate: "", entrySalary: "", appointmentAuthority: "", sourceOfPayment: "" },
   bankDetails: [], employmentHistory: [], academicQualifications: [],
   professionalSpecialization: [], professionalMembership: [], children: [], nextOfKin: [],
-  bankBranch: "", advanceDeductions: 0, custom: {},
+  phone2: "", bankBranch: "", advanceDeductions: 0, custom: {},
 });
 
 export function normalizeEmployee(e) {

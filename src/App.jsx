@@ -1916,13 +1916,13 @@ function Login({ employees, live, authenticate, notice }) {
 }
 
 /* ================= Self-service profile + admin approval ================= */
-const PROFILE_FLAT_FIELDS = ["firstName","lastName","gender","dob","nationalId","maritalStatus","religion","disability","nationality","phone","email","address","fileNumber","tin","nssfNumber","bankName","bankAccount","bankBranch","emergencyName","emergencyRelation","emergencyPhone","nextOfKinName","nextOfKinDetails"];
+const PROFILE_FLAT_FIELDS = ["firstName","lastName","gender","dob","nationalId","maritalStatus","religion","disability","nationality","phone","phone2","email","address","fileNumber","tin","nssfNumber","bankName","bankAccount","bankBranch","emergencyName","emergencyRelation","emergencyPhone","nextOfKinName","nextOfKinDetails"];
 const PROFILE_GROUP_FIELDS = ["origin","residence","contact"];
 const PROFILE_ARRAY_FIELDS = ["academicQualifications","bankDetails","employmentHistory","professionalSpecialization","professionalMembership","children","nextOfKin"];
 const PROFILE_FIELD_LABELS = {
   firstName: "First name", lastName: "Surname", gender: "Gender", dob: "Date of birth", nationalId: "National ID (NIN)",
   maritalStatus: "Marital status", religion: "Religion", disability: "Disability", nationality: "Nationality",
-  phone: "Phone", email: "Email", address: "Residential address", fileNumber: "File number",
+  phone: "Primary phone", phone2: "Secondary phone", email: "Email", address: "Residential address", fileNumber: "File number",
   tin: "TIN", nssfNumber: "NSSF number", bankName: "Bank", bankAccount: "Bank account", bankBranch: "Bank branch",
   emergencyName: "Emergency contact name", emergencyRelation: "Emergency relationship", emergencyPhone: "Emergency phone",
   nextOfKinName: "Next of kin", nextOfKinDetails: "Next of kin details",
@@ -1959,6 +1959,7 @@ function MyProfileEdit({ ctx }) {
   // save is logged on the record — when, by whom and which fields changed.
   const submit = async () => {
     if (!f.firstName || !f.lastName) return alert("First name and surname are required.");
+    if (!String(f.phone || "").trim()) return alert("A primary phone number is required.");
     const keys = [...PROFILE_FLAT_FIELDS, ...PROFILE_GROUP_FIELDS, ...PROFILE_ARRAY_FIELDS];
     const base = normalizeEmployee(emp);
     const same = (a, b) => JSON.stringify(a ?? "") === JSON.stringify(b ?? "");
@@ -2002,7 +2003,8 @@ function MyProfileEdit({ ctx }) {
           <Field label="Gender"><Select value={f.gender} onChange={set("gender")} options={["Male", "Female"]} /></Field>
           <Field label="Date of birth"><Input type="date" value={f.dob} onChange={set("dob")} /></Field>
           <Field label="National ID (NIN)"><Input value={f.nationalId} onChange={set("nationalId")} placeholder="CM…" /></Field>
-          <Field label="Phone"><Input value={f.phone} onChange={set("phone")} placeholder="+256 7…" /></Field>
+          <Field label="Primary phone" required><Input value={f.phone} onChange={set("phone")} placeholder="+256 7…" /></Field>
+          <Field label="Secondary phone"><Input value={f.phone2 || ""} onChange={set("phone2")} placeholder="Optional alternate number" /></Field>
           <Field label="Email"><Input type="email" value={f.email} onChange={set("email")} /></Field>
           <Field label="Residential address" full><Input value={f.address} onChange={set("address")} /></Field>
           <Field label="File number"><Input value={f.fileNumber} onChange={set("fileNumber")} /></Field>
@@ -3792,7 +3794,7 @@ function Employees({ ctx }) {
   const del = (e) => setModal(() => (cc) => <ConfirmDelete ctx={cc} api={employeesApi} id={e.id} label={fullName(e)} />);
 
   const exportCsv = () => {
-    const cols = ["id", "firstName", "lastName", "department", "jobTitle", "contractType", "status", ...(seesPay(ctx) ? ["grossSalary"] : []), "phone", "email"];
+    const cols = ["id", "firstName", "lastName", "department", "jobTitle", "contractType", "status", ...(seesPay(ctx) ? ["grossSalary"] : []), "phone", "phone2", "email"];
     const lines = [cols.join(",")].concat(list.map((e) => cols.map((c) => `"${String(e[c] ?? "").replace(/"/g, '""')}"`).join(",")));
     downloadFile("gla-employees.csv", lines.join("\n"));
   };
@@ -4021,7 +4023,7 @@ function EmployeeProfile({ ctx, id }) {
       </div>
       {isExited(e) && <div style={{ marginBottom: 16 }}><ExitBanner ctx={ctx} e={e} /></div>}
       <KVSection title="Employment" pairs={[["Staff ID", e.id], ["Contract", e.contractType], ["Date joined", fmtDate(e.employmentDate)], ["Department", e.department], ["Status", e.status]]} />
-      <KVSection title="Personal" pairs={[["Gender", e.gender], ["Date of birth", fmtDate(e.dob)], ["National ID (NIN)", e.nationalId], ["Phone", e.phone], ["Email", e.email], ["Address", e.address]]} />
+      <KVSection title="Personal" pairs={[["Gender", e.gender], ["Date of birth", fmtDate(e.dob)], ["National ID (NIN)", e.nationalId], ["Primary phone", e.phone], ...(e.phone2 ? [["Secondary phone", e.phone2]] : []), ["Email", e.email], ["Address", e.address]]} />
       <KVSection title="Statutory & payroll" pairs={[["Gross salary", ugx(ps.gross)], ["PAYE (monthly)", ugx(ps.paye)], ["NSSF employee (5%)", ugx(ps.nssfEmp)], ["NSSF employer (10%)", ugx(ps.nssfEr)], ["Net pay", ugx(ps.net)], ["TIN", e.tin], ["NSSF no.", e.nssfNumber], ["Bank", `${e.bankName} · ${e.bankAccount}`]]} />
       <KVSection title="Leave balances" pairs={[["Annual", `${annual.remaining} of ${annual.entitlement} days left`], ["Sick", `${e.sickUsed || 0} of ${LEAVE_TYPES.Sick.entitlement} days used`]]} />
       <KVSection title="Emergency contact" pairs={[["Name", e.emergencyName], ["Relationship", e.emergencyRelation], ["Phone", e.emergencyPhone]]} />
@@ -4195,7 +4197,7 @@ function EmployeeForm({ ctx, id }) {
   const roleOptions = (ctx.store.settings?.roles || []).map((r) => ({ value: r.id, label: r.name }));
   const [f, setF] = useState(() => existing ? { ...existing } : normalizeEmployee({
     id: nextEmpId(ctx.store.employees), firstName: "", lastName: "", gender: "Male", dob: "", nationalId: "",
-    phone: "", email: "", address: "", department: (ctx.store.settings?.departments?.[0]?.name) || "Engineering Department", jobTitle: "", contractType: "Permanent",
+    phone: "", phone2: "", email: "", address: "", department: (ctx.store.settings?.departments?.[0]?.name) || "Engineering Department", jobTitle: "", contractType: "Permanent",
     status: "Active", employmentDate: "", grossSalary: 1200000, tin: "", nssfNumber: "", bankName: "",
     bankAccount: "", annualUsed: 0, sickUsed: 0, emergencyName: "", emergencyRelation: "", emergencyPhone: "", nextOfKinName: "", nextOfKinDetails: "",
   }));
@@ -4206,6 +4208,7 @@ function EmployeeForm({ ctx, id }) {
   const submit = async () => {
     if (!f.firstName || !f.lastName || !f.id || !f.jobTitle) return alert("First name, surname, staff ID and job title are required.");
     if (!f.nationalId) return alert("National ID (NIN) is required.");
+    if (!String(f.phone || "").trim()) return alert("A primary phone number is required.");
     if (!f.tin || !f.nssfNumber) return alert("Statutory details (TIN and NSSF number) are required.");
     if (!f.bankName || !f.bankAccount) return alert("Bank details (bank name and account number) are required.");
     const out = { ...f, grossSalary: Number(f.grossSalary) || 0, advanceDeductions: Number(f.advanceDeductions) || 0, annualUsed: Number(f.annualUsed) || 0, sickUsed: Number(f.sickUsed) || 0 };
@@ -4234,7 +4237,8 @@ function EmployeeForm({ ctx, id }) {
         <Field label="Gender"><Select value={f.gender} onChange={set("gender")} options={["Male", "Female"]} /></Field>
         <Field label="Date of birth"><Input type="date" value={f.dob} onChange={set("dob")} /></Field>
         <Field label="National ID (NIN)" required><Input value={f.nationalId} onChange={set("nationalId")} placeholder="CM…" /></Field>
-        <Field label="Phone"><Input value={f.phone} onChange={set("phone")} placeholder="+256 7…" /></Field>
+        <Field label="Primary phone" required><Input value={f.phone} onChange={set("phone")} placeholder="+256 7…" /></Field>
+        <Field label="Secondary phone"><Input value={f.phone2 || ""} onChange={set("phone2")} placeholder="Optional alternate number" /></Field>
         <Field label="Email"><Input type="email" value={f.email} onChange={set("email")} /></Field>
         <Field label="Residential address" full><Input value={f.address} onChange={set("address")} /></Field>
         <Field label="File number"><Input value={f.fileNumber} onChange={set("fileNumber")} /></Field>
