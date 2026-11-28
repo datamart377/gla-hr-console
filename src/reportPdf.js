@@ -760,10 +760,7 @@ export function downloadCreditNotePdf(cn, client = null) {
   const keyW = 96, valW = (pageW - MARGIN * 2 - keyW * 2) / 2;
   y = runTable(doc, { body: detailRows, startY: y + 2, guard, columnStyles: { 0: { cellWidth: keyW }, 1: { cellWidth: valW }, 2: { cellWidth: keyW }, 3: { cellWidth: valW } } });
 
-  doc.setFont("helvetica", "italic"); doc.setFontSize(9); doc.setTextColor(...BODY);
-  const intro = doc.splitTextToSize(`We have credited your account with the amounts below to correct the following invoice(s) raised in URA EFRIS. The original EFRIS invoices are not altered; this credit note offsets the overcharge.`, pageW - MARGIN * 2);
-  doc.text(intro, MARGIN, y + 16);
-  y += 10 + intro.length * 11;
+  y += 8;
 
   // EFRIS invoices credited.
   const head = ["No", "Invoice date", "EFRIS FDN", "GLA ref", "Reason for credit", `Invoiced (${cur})`, `Correct value (${cur})`, `Credit (${cur})`];
@@ -796,6 +793,12 @@ export function downloadCreditNotePdf(cn, client = null) {
     if (y + 12 + nl.length * 11 > pageH - 60) { doc.addPage(); guard(doc, doc.getNumberOfPages()); y = drawLetterhead(doc) + 10; }
     doc.text(nl, MARGIN, y + 12); y += 12 + nl.length * 11;
   }
+
+  // Credit statement — below the notes.
+  doc.setFont("helvetica", "italic"); doc.setFontSize(9); doc.setTextColor(...BODY);
+  const stmt = doc.splitTextToSize("Your account has been credited with the amounts below to correct the following invoice(s) raised in URA EFRIS.", pageW - MARGIN * 2);
+  if (y + 18 + stmt.length * 11 > pageH - 60) { doc.addPage(); guard(doc, doc.getNumberOfPages()); y = drawLetterhead(doc) + 10; }
+  doc.text(stmt, MARGIN, y + 18); y += 8 + stmt.length * 11;
 
   // Approved signatory — same block as the quotation; signature & stamp only once issued.
   const sig = SIGNATORIES[0] || {};
