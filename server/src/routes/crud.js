@@ -756,8 +756,6 @@ export function crudRouter(table) {
       if (table === "clients" && !isHrAdmin(req)) return res.status(403).json({ error: "Only HR & Admin can delete a client." });
       if (table === "credit_notes") {
         if (!isHrAdmin(req)) return res.status(403).json({ error: "Only HR & Admin can delete credit notes." });
-        const cur = await query(`SELECT doc->>'status' AS status FROM credit_notes WHERE id = $1`, [req.params.id]);
-        if (cur.rows[0] && cur.rows[0].status && cur.rows[0].status !== "draft") return res.status(400).json({ error: "An issued credit note can't be deleted — void it instead, so the record is kept." });
       }
       if (table === "clients") {
         const used = await query(`SELECT count(*)::int AS n FROM quotations WHERE doc->>'clientId' = $1`, [req.params.id]);

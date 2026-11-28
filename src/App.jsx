@@ -7000,7 +7000,8 @@ function CreditNotes({ ctx }) {
                 <Btn size="sm" onClick={() => excelCreditNote(ctx, c)} title="Download Excel"><Download size={13} /></Btn>
                 {manage && c.status === "draft" && <Btn size="sm" onClick={() => setModal(() => (cc) => <CreditNoteForm ctx={cc} id={c.id} />)} title="Edit"><Pencil size={13} /></Btn>}
                 {manage && c.status === "issued" && <Btn size="sm" variant="danger" onClick={() => setStatus(c, "void")} title="Void (issued in error)"><Ban size={13} />Void</Btn>}
-                {manage && c.status === "draft" && canDo(ctx, "deleteRecords") && <Btn size="sm" onClick={() => setModal(() => (cc) => <ConfirmDelete ctx={cc} api={creditNotesApi} id={c.id} label={c.cnNo} />)} title="Delete draft"><Trash2 size={13} /></Btn>}
+                {manage && canDo(ctx, "deleteRecords") && <Btn size="sm" onClick={() => setModal(() => (cc) => <ConfirmDelete ctx={cc} api={creditNotesApi} id={c.id} label={c.cnNo}
+                  warning={c.status === "issued" ? `${c.cnNo} has been issued to ${c.client}. Deleting it removes it from the system completely and frees its number for the next credit note. If it was only issued in error, consider voiding it instead so a record is kept.` : c.status === "void" ? `${c.cnNo} is void. Deleting it removes it from the system completely.` : null} />)} title={c.status === "draft" ? "Delete draft" : "Delete credit note"}><Trash2 size={13} /></Btn>}
               </div>
             ) },
           ]}
@@ -11248,7 +11249,7 @@ function Announcements({ ctx, audience }) {
 }
 
 /* ============================ Confirm delete ============================ */
-function ConfirmDelete({ ctx, api, id, label, cleanup }) {
+function ConfirmDelete({ ctx, api, id, label, cleanup, warning }) {
   // Central enforcement point for every record deletion in the app: a role
   // without the "Delete records" permission can never complete a delete, even
   // if a delete control somehow reaches this dialog.
@@ -11268,6 +11269,7 @@ function ConfirmDelete({ ctx, api, id, label, cleanup }) {
   return (
     <Modal title="Delete record?" sub={label} onClose={() => ctx.setModal(null)}
       footer={<><Btn onClick={() => ctx.setModal(null)}>Cancel</Btn><Btn variant="primary" style={{ background: "var(--danger)", color: "#fff" }} onClick={remove}><Trash2 size={15} />Delete</Btn></>}>
+      {warning && <div style={{ marginBottom: 10 }}><Banner Icon={AlertTriangle} tone="warning">{warning}</Banner></div>}
       <p style={{ margin: 0, color: "var(--text-2)" }}>This will permanently remove “{label}”. This action cannot be undone.</p>
     </Modal>
   );
