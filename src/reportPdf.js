@@ -763,11 +763,11 @@ export function downloadCreditNotePdf(cn, client = null) {
   y += 8;
 
   // EFRIS invoices credited.
-  const head = ["No", "Invoice date", "EFRIS FDN", "GLA ref", "Reason for credit", `Invoiced (${cur})`, `Correct value (${cur})`, `Credit (${cur})`];
+  const head = ["No", "Invoice date", "EFRIS FDN", "GLA ref", "Reason for credit", `Invoiced (${cur})`, `Approved/ Correct invoice Value (${cur})`, `Credit (${cur})`];
   const body = lines.map((l, i) => [String(i + 1), voDate(l.invoiceDate), l.fdn || "—", l.glaRef || "—", l.remarks || "", voMoney(l.inv), voMoney(l.ok), { content: voMoney(l.refund), styles: { fontStyle: "bold", textColor: INK } }]);
   const st = { fontStyle: "bolditalic", halign: "right", textColor: INK };
   body.push(["", { content: "TOTALS", colSpan: 4, styles: st }, { content: voMoney(tInv), styles: st }, { content: voMoney(tOk), styles: st }, { content: voMoney(tRef), styles: st }]);
-  y = runTable(doc, { head, body, startY: y + 4, guard, columnStyles: { 0: { cellWidth: 22, halign: "center" }, 1: { cellWidth: 58 }, 2: { cellWidth: 72 }, 3: { cellWidth: 52 }, 4: { cellWidth: 115 }, 5: { halign: "right" }, 6: { halign: "right" }, 7: { halign: "right" } } });
+  y = runTable(doc, { head, body, startY: y + 4, guard, columnStyles: { 0: { cellWidth: 22, halign: "center" }, 1: { cellWidth: 58 }, 2: { cellWidth: 72 }, 3: { cellWidth: 52 }, 4: { cellWidth: 100 }, 5: { halign: "right", cellWidth: 62 }, 6: { halign: "right", cellWidth: 82 }, 7: { halign: "right" } } });
 
   // Total credit + amount in words (same band as the quotation).
   const words = `${numberToWords(tRef)} ${CURRENCY_WORDS[cur] || cur} only`;

@@ -7136,7 +7136,7 @@ function CreditNotePreview({ ctx, cn: raw }) {
       {c.status === "void" && c.voided && <Banner Icon={Ban} tone="warning"><b>Voided</b> by {c.voided.name} on {fmtDate(c.voided.at)}: {c.voided.reason}</Banner>}
       <div style={{ overflowX: "auto" }}>
         <table style={{ width: "100%", borderCollapse: "collapse", minWidth: 820 }}>
-          <thead><tr style={{ background: "var(--surface-2)" }}>{["No", "Invoice date", "EFRIS FDN", "GLA ref", "Reason for credit", "Invoiced", "Correct value", "Credit"].map((h, i) => <th key={h} style={{ ...cell, fontSize: 10.5, textTransform: "uppercase", letterSpacing: ".04em", color: "var(--text-2)", textAlign: i >= 5 ? "right" : "left" }}>{h}</th>)}</tr></thead>
+          <thead><tr style={{ background: "var(--surface-2)" }}>{["No", "Invoice date", "EFRIS FDN", "GLA ref", "Reason for credit", "Invoiced", "Approved/ Correct invoice value", "Credit"].map((h, i) => <th key={h} style={{ ...cell, fontSize: 10.5, textTransform: "uppercase", letterSpacing: ".04em", color: "var(--text-2)", textAlign: i >= 5 ? "right" : "left" }}>{h}</th>)}</tr></thead>
           <tbody>
             {t.lines.map((l, i) => (
               <tr key={i}>
