@@ -121,6 +121,7 @@ export const requisitionsApi = makeCrud("requisitions");
 export const purchaseOrdersApi = makeCrud("purchase-orders");
 export const quotationsApi = makeCrud("quotations");
 export const clientsApi = makeCrud("clients");
+export const creditNotesApi = makeCrud("credit-notes");
 // Tenancy (Administrator's personal apartments — admin-only on the server)
 export const tenancyMetaApi = makeCrud("tenancy-meta");
 export const tenancyPropertiesApi = makeCrud("tenancy-properties");

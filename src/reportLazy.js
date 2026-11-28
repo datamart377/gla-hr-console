@@ -29,6 +29,7 @@ export const downloadDocumentPdf = wrap("downloadDocumentPdf");
 export const downloadRequisitionVoucherPdf = wrap("downloadRequisitionVoucherPdf");
 export const downloadPurchaseOrderPdf = wrap("downloadPurchaseOrderPdf");
 export const downloadQuotationPdf = wrap("downloadQuotationPdf");
+export const downloadCreditNotePdf = wrap("downloadCreditNotePdf");
 export const downloadServiceCertificatePdf = wrap("downloadServiceCertificatePdf");
 export const downloadRentReceiptPdf = wrap("downloadRentReceiptPdf");
 export const downloadTenantStatementPdf = wrap("downloadTenantStatementPdf");

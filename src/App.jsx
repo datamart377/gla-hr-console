@@ -13,20 +13,20 @@ import {
   Lock, Unlock,
   Home,
 } from "lucide-react";
-import { downloadReportPdf, downloadDocumentPdf, downloadRequisitionVoucherPdf, downloadPurchaseOrderPdf, downloadQuotationPdf, downloadServiceCertificatePdf, downloadRentReceiptPdf, downloadTenantStatementPdf, downloadRentRollPdf } from "./reportLazy.js";
+import { downloadReportPdf, downloadDocumentPdf, downloadRequisitionVoucherPdf, downloadPurchaseOrderPdf, downloadQuotationPdf, downloadCreditNotePdf, downloadServiceCertificatePdf, downloadRentReceiptPdf, downloadTenantStatementPdf, downloadRentRollPdf } from "./reportLazy.js";
 import { COMPANY, SIGNATORIES, PAYROLL_SIGNATORIES, ALL_SIGNATORIES, setReportCompany, setReportSignatories, signatureFor, isSigImage, samePerson } from "./reportConstants.js";
 import { downloadBankReportXlsx, downloadScheduleXlsx } from "./bankXlsxLazy.js";
 import { GLA_LOGOTYPE, GLA_MARK, GLA_MARK_BG } from "./header.js";
 import {
   employeesApi, leaveApi, attendanceApi, appraisalsApi,
-  stockItemsApi, stockMovementsApi, stockClosingsApi, ledgerColumnsApi, payrollRunsApi, suppliersApi, supplierScheduleApi, supplierRunsApi, advancesApi, settingsApi, bankApprovalsApi, requisitionsApi, purchaseOrdersApi, quotationsApi, clientsApi,
+  stockItemsApi, stockMovementsApi, stockClosingsApi, ledgerColumnsApi, payrollRunsApi, suppliersApi, supplierScheduleApi, supplierRunsApi, advancesApi, settingsApi, bankApprovalsApi, requisitionsApi, purchaseOrdersApi, quotationsApi, clientsApi, creditNotesApi,
   authApi, notifyApi, accountsApi, securityApi, isLive,
   tenancyMetaApi, tenancyPropertiesApi, tenancyTenantsApi, tenancyLeasesApi, tenancyPaymentsApi, tenancyChargesApi, tenancyMaintenanceApi,
 } from "./api/client.js";
 import {
   data, TODAY, UNIT_TYPES, RENT_CYCLES, PAY_METHODS, PAY_KINDS, MAINT_PRIORITIES, MAINT_STATUSES, cycleLabel, addMonthsISO, normalizeLease, leaseStatus, nextReceiptNo, nextTenancyId, normalizeClient, CLIENT_STATUSES, CLIENT_CATEGORIES, sameClientName, clientOfQuote, DEPARTMENTS, deptList, positionsFor, CONTRACT_TYPES, EMP_STATUSES, EXIT_TYPES, isExited, serviceLabel, statutoryNotice, payrollEmployee, SITES, LEAVE_TYPES, LEAVE_COLORS,
   APPRAISAL_METRICS, MARITAL_STATUSES, TERMS_TYPES, REPEATER_SCHEMAS,
-  quoteIsDraft, quoteRef, derivePayslip, deriveLeaveBalance, appraisalOverall, workingDaysBetween, normalizeEmployee,
+  quoteIsDraft, quoteRef, normalizeCreditNote, normalizeCreditNoteLine, creditNoteTotals, nextCreditNoteNo, creditNoteStatusLabel, creditNoteStatusTone, derivePayslip, deriveLeaveBalance, appraisalOverall, workingDaysBetween, normalizeEmployee,
   deriveSupplier, resolveScheduleLine, SUPPLIER_CATEGORIES, SUPPLIER_STATUSES, SUPPLIER_WHT_RATE, SUPPLIER_VAT_RATE,
   advanceInstallment, advanceModified, ADVANCE_MAX_MONTHS, withAdvanceDeductions, advanceRepaymentForMonth, advanceProgress,
   normalizeRequisition, REQ_STATUSES, reqStatusLabel, reqStatusTone, reqTotal, reqPayable, reqAdjusted, REQ_STAGES, reqStageIndex, reqStagesFor, reqStageIndexFor, reqIsFinanceDirect,
@@ -372,7 +372,7 @@ const VIEW_META = {
 };
 
 export default function App() {
-  const [store, setStore] = useState({ employees: [], leave: [], attendance: [], appraisals: [], stockItems: [], stockMovements: [], stockClosings: [], ledgerColumns: [], payrollRuns: [], suppliers: [], supplierSchedule: [], supplierRuns: [], advances: [], bankApprovals: [], requisitions: [], purchaseOrders: [], quotations: [], clients: [], settings: null });
+  const [store, setStore] = useState({ employees: [], leave: [], attendance: [], appraisals: [], stockItems: [], stockMovements: [], stockClosings: [], ledgerColumns: [], payrollRuns: [], suppliers: [], supplierSchedule: [], supplierRuns: [], advances: [], bankApprovals: [], requisitions: [], purchaseOrders: [], quotations: [], clients: [], creditNotes: [], settings: null });
   const [loading, setLoading] = useState(true);
   const [modal, setModal] = useState(null);
   const [auth, setAuth] = useState(null); // { empId, role }
@@ -381,14 +381,14 @@ export default function App() {
   const lastPwRef = useRef(""); // the password just typed at sign-in (memory only) — spares re-typing it on the change screen
 
   const reload = async () => {
-    const [employees, leave, attendance, appraisals, stockItems, stockMovements, stockClosings, ledgerColumns, payrollRuns, suppliers, supplierSchedule, supplierRuns, advances, bankApprovals, requisitions, purchaseOrders, settings, quotations, clients] = await Promise.all([
+    const [employees, leave, attendance, appraisals, stockItems, stockMovements, stockClosings, ledgerColumns, payrollRuns, suppliers, supplierSchedule, supplierRuns, advances, bankApprovals, requisitions, purchaseOrders, settings, quotations, clients, creditNotes] = await Promise.all([
       employeesApi.list(), leaveApi.list(), attendanceApi.list(), appraisalsApi.list(),
-      stockItemsApi.list(), stockMovementsApi.list(), stockClosingsApi.list(), ledgerColumnsApi.list(), payrollRunsApi.list(), suppliersApi.list(), supplierScheduleApi.list(), supplierRunsApi.list(), advancesApi.list(), bankApprovalsApi.list(), requisitionsApi.list().catch(() => []), purchaseOrdersApi.list().catch(() => []), settingsApi.get(), quotationsApi.list().catch(() => []), clientsApi.list().catch(() => []),
+      stockItemsApi.list(), stockMovementsApi.list(), stockClosingsApi.list(), ledgerColumnsApi.list(), payrollRunsApi.list(), suppliersApi.list(), supplierScheduleApi.list(), supplierRunsApi.list(), advancesApi.list(), bankApprovalsApi.list(), requisitionsApi.list().catch(() => []), purchaseOrdersApi.list().catch(() => []), settingsApi.get(), quotationsApi.list().catch(() => []), clientsApi.list().catch(() => []), creditNotesApi.list().catch(() => []),
     ]);
     if (settings && settings.company) setReportCompany(settings.company); // keep report letterhead in sync
     if (settings && settings.signatories) setReportSignatories(settings.signatories); // dynamic approved signatories
     setGeofences(settings && settings.geofences); // use the sites saved in Settings (falls back to defaults)
-    setStore({ employees, leave, attendance, appraisals, stockItems, stockMovements, stockClosings, ledgerColumns, payrollRuns, suppliers, supplierSchedule, supplierRuns, advances, bankApprovals, requisitions, purchaseOrders, quotations, clients, settings });
+    setStore({ employees, leave, attendance, appraisals, stockItems, stockMovements, stockClosings, ledgerColumns, payrollRuns, suppliers, supplierSchedule, supplierRuns, advances, bankApprovals, requisitions, purchaseOrders, quotations, clients, creditNotes, settings });
   };
   useEffect(() => {
     (async () => {
@@ -6887,11 +6887,12 @@ function ClientsPage({ ctx }) {
   const [clientFilter, setClientFilter] = useState("");
   const clientCount = (store.clients || []).length;
   const quoteCount = (store.quotations || []).length;
+  const cnCount = (store.creditNotes || []).length;
   const showQuotes = (cid) => { setClientFilter(cid || ""); setTab("quotes"); };
   return (
     <>
       <div style={{ display: "flex", gap: 6, flexWrap: "wrap", marginBottom: 16 }}>
-        {[["register", "Client register", clientCount], ["quotes", "Quotations", quoteCount]].map(([id, label, count]) => (
+        {[["register", "Client register", clientCount], ["quotes", "Quotations", quoteCount], ["credit", "Credit notes", cnCount]].map(([id, label, count]) => (
           <button key={id} onClick={() => setTab(id)} style={{ display: "inline-flex", alignItems: "center", gap: 7, padding: "8px 14px", borderRadius: 999, border: "1px solid " + (tab === id ? "var(--brand)" : "var(--border)"), background: tab === id ? "var(--accent-dim)" : "var(--bg-elevated)", color: "var(--text)", fontWeight: 600, fontSize: 13, cursor: "pointer" }}>
             {label}{count > 0 && <span style={{ fontSize: 11, fontWeight: 700, background: "var(--surface-2)", color: "var(--text-2)", borderRadius: 999, padding: "1px 7px" }}>{count}</span>}
           </button>
@@ -6899,8 +6900,242 @@ function ClientsPage({ ctx }) {
       </div>
       {tab === "quotes"
         ? <Quotations ctx={{ ...ctx, showClientQuotes: showQuotes }} clientFilter={clientFilter} setClientFilter={setClientFilter} />
+        : tab === "credit" ? <CreditNotes ctx={ctx} />
         : <ClientRegister ctx={{ ...ctx, showClientQuotes: showQuotes }} />}
     </>
+  );
+}
+
+/* ------------------------------ credit notes ------------------------------ */
+// Credit notes correct invoices raised outside IHRSM in URA's IFRIS system.
+// HR & Admin create, issue and void them; anyone with Clients access can view.
+function printCreditNote(ctx, cn) {
+  try {
+    setReportCompany(ctx.store.settings && ctx.store.settings.company);
+    setReportSignatories(ctx.store.settings && ctx.store.settings.signatories);
+    downloadCreditNotePdf(normalizeCreditNote(cn));
+  } catch (e) { alert("Couldn't generate the credit note PDF.\n\n" + (e && e.message ? e.message : "")); }
+}
+function excelCreditNote(ctx, raw) {
+  setReportCompany(ctx.store.settings && ctx.store.settings.company);
+  setReportSignatories(ctx.store.settings && ctx.store.settings.signatories);
+  const cn = normalizeCreditNote(raw);
+  const t = creditNoteTotals(cn);
+  const cur = cn.currency || "UGX";
+  downloadScheduleXlsx({
+    title: `CREDIT NOTE: ${cn.cnNo}${cn.status === "draft" ? " (DRAFT)" : cn.status === "void" ? " (VOID)" : ""}`, eyebrow: "CREDIT NOTE",
+    subtitle: `${cn.cnNo} · ${cn.client || ""}`,
+    meta: [`BUYER: ${(cn.client || "").toUpperCase()}${cn.buyerTin ? `    TIN: ${cn.buyerTin}` : ""}`, `Issue date: ${fmtDate(cn.date)}    Print date: ${fmtDateLong(TODAY)}`,
+      `Amount in words: ${poAmountWords(t.refund)} ${QUOTE_CURRENCY_WORDS[cur] || cur} only`, "Offsets the IFRIS invoices listed; the original invoices are not altered."],
+    columns: [
+      { header: "No", width: 5 }, { header: "Date", width: 12 }, { header: "FDN", width: 18 }, { header: "TIN", width: 13 }, { header: "Credit Note Remarks", width: 40, wrap: true },
+      { header: "Invoiced Amount", money: true }, { header: "Curr", width: 6 }, { header: "GLA Ref", width: 12 }, { header: "Approved invoice Value", money: true }, { header: "Refund Amount", money: true },
+    ],
+    rows: t.lines.map((l, i) => [i + 1, fmtDate(l.invoiceDate), l.fdn, cn.buyerTin, l.remarks, Number(l.invoicedAmount) || 0, cur, l.glaRef, Number(l.approvedValue) || 0, l.refund]),
+    totalsRow: ["", "", "", "", "TOTALS", t.invoiced, "", "", t.approved, t.refund],
+    filename: `GLA-Credit-Note-${String(cn.cnNo || cn.id).replace(/[/\\\s]/g, "-")}.xlsx`,
+  });
+}
+
+function CreditNotes({ ctx }) {
+  const { store, setModal } = ctx;
+  const manage = isHrOrAdmin(ctx);
+  const all = (store.creditNotes || []).map(normalizeCreditNote).sort((a, b) => String(b.date + b.cnNo).localeCompare(String(a.date + a.cnNo)));
+  const [q, setQ] = useState("");
+  const [st, setSt] = useState("");
+  let rows = all.map((c) => ({ ...c, _t: creditNoteTotals(c) }));
+  if (st) rows = rows.filter((c) => c.status === st);
+  if (q.trim()) { const k = q.trim().toLowerCase(); rows = rows.filter((c) => [c.cnNo, c.client, c.buyerTin, ...c.lines.map((l) => `${l.fdn} ${l.glaRef} ${l.remarks}`)].join(" ").toLowerCase().includes(k)); }
+  const issued = all.filter((c) => c.status === "issued");
+  const refunded = issued.filter((c) => (c.currency || "UGX") === "UGX").reduce((a, c) => a + creditNoteTotals(c).refund, 0);
+  const setStatus = async (c, status) => {
+    try {
+      if (status === "issued") {
+        if (!window.confirm(`Issue credit note ${c.cnNo} to ${c.client}?\n\nRefund: ${c.currency} ${fmtN(creditNoteTotals(c).refund)}. Once issued it is signed and can't be edited (it can only be voided).`)) return;
+        await creditNotesApi.update(c.id, { status: "issued", updatedAt: new Date().toISOString() });
+      } else {
+        const reason = window.prompt(`Void credit note ${c.cnNo}?\n\nIt stays on record, marked VOID. Reason:`);
+        if (reason == null) return;
+        if (!reason.trim()) { alert("Give a reason for voiding."); return; }
+        await creditNotesApi.update(c.id, { status: "void", voidReason: reason.trim(), updatedAt: new Date().toISOString() });
+      }
+      await ctx.reload();
+    } catch (e) { alert(e.message || "That didn't work."); }
+  };
+  return (
+    <>
+      <div style={{ display: "grid", gap: 16, gridTemplateColumns: "repeat(auto-fit, minmax(190px, 1fr))", marginBottom: 16 }}>
+        <StatCard Icon={FileText} label="Credit notes" value={all.length} meta={`${all.filter((c) => c.status === "draft").length} draft · ${all.filter((c) => c.status === "void").length} void`} tone="brand" />
+        <StatCard Icon={Check} label="Issued" value={issued.length} meta="signed and sent to clients" tone="success" />
+        <StatCard Icon={Coins} label="Refunded (UGX)" value={ugxShort(refunded)} meta="credited on issued notes" tone="warning" />
+        <StatCard Icon={Receipt} label="IFRIS invoices credited" value={issued.reduce((a, c) => a + c.lines.length, 0)} meta="corrected by issued notes" tone="accent" />
+      </div>
+      <Toolbar>
+        <SearchBox value={q} onChange={setQ} placeholder="Search no., client, FDN, GLA ref…" />
+        <Select value={st} onChange={(e) => setSt(e.target.value)} style={{ width: "auto" }} options={[{ value: "", label: "All statuses" }, { value: "draft", label: "Draft" }, { value: "issued", label: "Issued" }, { value: "void", label: "Void" }]} />
+        <div style={{ flex: 1 }} />
+        {manage && <Btn variant="primary" disabled={!(store.clients || []).some((c) => c.status !== "Inactive")} onClick={() => setModal(() => (cc) => <CreditNoteForm ctx={cc} id={null} />)}><Plus size={16} />New credit note</Btn>}
+      </Toolbar>
+      <Card>
+        <DataTable
+          columns={[
+            { label: "Credit note", render: (c) => <span className="mono" style={{ fontWeight: 600, color: "var(--brand)", cursor: "pointer" }} onClick={() => setModal(() => (cc) => <CreditNotePreview ctx={cc} cn={c} />)}>{c.cnNo}</span> },
+            { label: "Buyer", render: (c) => <div><div style={{ fontWeight: 600, color: "var(--text)" }}>{c.client}</div>{c.buyerTin && <div style={{ fontSize: 11.5, color: "var(--muted)" }}>TIN {c.buyerTin}</div>}</div> },
+            { label: "IFRIS invoice(s)", render: (c) => <div style={{ fontSize: 12.5 }}>{c.lines.slice(0, 2).map((l, i) => <div key={i}><span className="mono">{l.fdn || "—"}</span><span style={{ color: "var(--muted)" }}> · {fmtDate(l.invoiceDate)}{l.glaRef ? ` · ${l.glaRef}` : ""}</span></div>)}{c.lines.length > 2 && <div style={{ color: "var(--muted)" }}>+{c.lines.length - 2} more</div>}</div> },
+            { label: "Issue date", render: (c) => fmtDate(c.date) },
+            { label: "Refund", num: true, render: (c) => <span className="mono" style={{ fontWeight: 600 }}>{c.currency} {fmtN(c._t.refund)}</span> },
+            { label: "Status", render: (c) => <div><Pill tone={creditNoteStatusTone(c.status)}>{creditNoteStatusLabel(c.status)}</Pill>{c.status === "issued" && c.issuedBy && <div style={{ fontSize: 11, color: "var(--muted)", marginTop: 3 }}>by {c.issuedBy.name}</div>}{c.status === "void" && c.voided && <div style={{ fontSize: 11, color: "var(--danger)", marginTop: 3 }} title={c.voided.reason}>{String(c.voided.reason).slice(0, 34)}</div>}</div> },
+            { label: "", render: (c) => (
+              <div style={{ display: "flex", gap: 6, justifyContent: "flex-end", flexWrap: "wrap" }}>
+                {manage && c.status === "draft" && <Btn size="sm" variant="success" onClick={() => setStatus(c, "issued")} title="Issue (sign and lock)"><Check size={13} />Issue</Btn>}
+                <Btn size="sm" onClick={() => setModal(() => (cc) => <CreditNotePreview ctx={cc} cn={c} />)} title="Preview"><Eye size={13} /></Btn>
+                <Btn size="sm" variant="primary" onClick={() => printCreditNote(ctx, c)} title="Download PDF"><Printer size={13} />PDF</Btn>
+                <Btn size="sm" onClick={() => excelCreditNote(ctx, c)} title="Download Excel"><Download size={13} /></Btn>
+                {manage && c.status === "draft" && <Btn size="sm" onClick={() => setModal(() => (cc) => <CreditNoteForm ctx={cc} id={c.id} />)} title="Edit"><Pencil size={13} /></Btn>}
+                {manage && c.status === "issued" && <Btn size="sm" variant="danger" onClick={() => setStatus(c, "void")} title="Void (issued in error)"><Ban size={13} />Void</Btn>}
+                {manage && c.status === "draft" && canDo(ctx, "deleteRecords") && <Btn size="sm" onClick={() => setModal(() => (cc) => <ConfirmDelete ctx={cc} api={creditNotesApi} id={c.id} label={c.cnNo} />)} title="Delete draft"><Trash2 size={13} /></Btn>}
+              </div>
+            ) },
+          ]}
+          rows={rows}
+          empty={all.length ? "No credit notes match your filters." : manage ? "No credit notes yet. Use “New credit note” to correct an invoice raised in IFRIS." : "No credit notes yet."}
+        />
+      </Card>
+    </>
+  );
+}
+
+function CreditNoteForm({ ctx, id, clientId: presetClientId }) {
+  const { store, setModal, reload } = ctx;
+  const list = store.creditNotes || [];
+  const clients = (store.clients || []).map(normalizeClient);
+  const existing = id ? list.find((x) => x.id === id) : null;
+  const [f, setF] = useState(() => {
+    const base = existing ? normalizeCreditNote(existing) : normalizeCreditNote({ cnNo: nextCreditNoteNo(list), date: TODAY, clientId: presetClientId || "" });
+    const c = clients.find((x) => x.id === base.clientId);
+    return { ...base, client: c ? c.name : base.client, buyerTin: base.buyerTin || (c ? c.tin : "") };
+  });
+  const [busy, setBusy] = useState(false);
+  const set = (k) => (e) => setF((s) => ({ ...s, [k]: e.target.value }));
+  const setLine = (i, k, v) => setF((s) => ({ ...s, lines: s.lines.map((l, j) => (j === i ? { ...l, [k]: v } : l)) }));
+  const pickClient = (cid) => setF((s) => { const c = clients.find((x) => x.id === cid); return { ...s, clientId: cid, client: c ? c.name : "", buyerTin: c ? c.tin : "" }; });
+  const t = creditNoteTotals(f);
+  const cur = f.currency || "UGX";
+  const save = async (issue) => {
+    if (!f.clientId) return alert("Choose the buyer (client).");
+    for (const [i, l] of f.lines.entries()) {
+      const n = i + 1;
+      if (!String(l.fdn).trim()) return alert(`Line ${n}: enter the IFRIS invoice number (FDN).`);
+      if (!l.invoiceDate) return alert(`Line ${n}: enter the IFRIS invoice date.`);
+      if (!(Number(l.invoicedAmount) > 0)) return alert(`Line ${n}: enter the amount invoiced in IFRIS.`);
+      if (l.approvedValue === "" || !(Number(l.approvedValue) >= 0)) return alert(`Line ${n}: enter the approved (correct) invoice value.`);
+      if (Number(l.approvedValue) >= Number(l.invoicedAmount)) return alert(`Line ${n}: the approved value must be less than the invoiced amount.`);
+      if (!String(l.remarks).trim()) return alert(`Line ${n}: say why the invoice is being credited.`);
+    }
+    // Warn if an IFRIS invoice already has a credit note.
+    const others = list.filter((x) => x.id !== (existing && existing.id) && x.status !== "void");
+    const dupFdn = f.lines.map((l) => String(l.fdn).trim()).find((fdn) => others.some((x) => (x.lines || []).some((l) => String(l.fdn).trim() === fdn)));
+    if (dupFdn && !window.confirm(`IFRIS invoice ${dupFdn} already has a credit note. Credit it again?`)) return;
+    if (issue && !window.confirm(`Issue credit note ${f.cnNo} to ${f.client}?\n\nRefund: ${cur} ${fmtN(t.refund)}. Once issued it is signed and can't be edited (only voided).`)) return;
+    setBusy(true);
+    try {
+      const payload = { cnNo: String(f.cnNo).trim(), clientId: f.clientId, client: f.client, buyerTin: String(f.buyerTin || "").trim(), date: f.date, currency: cur, notes: f.notes || "",
+        lines: f.lines.map((l) => ({ ...normalizeCreditNoteLine(l), approvedValue: Number(l.approvedValue) || 0 })), status: issue ? "issued" : "draft", updatedAt: new Date().toISOString() };
+      if (existing) await creditNotesApi.update(existing.id, payload);
+      else await creditNotesApi.create({ ...payload, createdAt: new Date().toISOString() });
+      await reload(); setModal(null);
+    } catch (e) { alert("Couldn't save the credit note.\n\n" + (e && e.message ? e.message : "")); setBusy(false); }
+  };
+  const th = { fontFamily: "var(--font-mono)", fontSize: 10, letterSpacing: ".04em", textTransform: "uppercase", color: "var(--text-2)", fontWeight: 600, padding: "8px 6px", textAlign: "left", borderBottom: "1px solid var(--border)", whiteSpace: "nowrap" };
+  const td = { padding: "5px 6px", borderBottom: "1px solid var(--border)", verticalAlign: "top" };
+  return (
+    <Modal wide title={existing ? `Edit credit note ${f.cnNo}` : "New credit note"} sub="Corrects an invoice raised in URA IFRIS — the original invoice is not changed" onClose={() => setModal(null)}
+      footer={<><Btn onClick={() => setModal(null)}>Cancel</Btn><Btn disabled={busy} onClick={() => save(false)}>Save draft</Btn><Btn variant="primary" disabled={busy} onClick={() => save(true)}><Check size={15} />{busy ? "Saving…" : "Save & issue"}</Btn></>}>
+      <div style={{ display: "flex", flexDirection: "column", gap: 14 }}>
+        <div style={formGrid}>
+          <Field label="Credit note no." required hint="Continues the CH-NNN-YY series"><Input value={f.cnNo} onChange={set("cnNo")} className="mono" /></Field>
+          <Field label="Issue date" required><Input type="date" value={f.date} onChange={set("date")} /></Field>
+          <Field label="Buyer (client)" required><Select value={f.clientId} onChange={(e) => pickClient(e.target.value)} options={[{ value: "", label: "— select client —" }, ...clients.filter((c) => c.status !== "Inactive" || c.id === f.clientId).sort((a, b) => a.name.localeCompare(b.name)).map((c) => ({ value: c.id, label: c.name }))]} /></Field>
+          <Field label="Buyer TIN" hint="From the client record — as on the IFRIS invoice"><Input value={f.buyerTin} onChange={set("buyerTin")} className="mono" /></Field>
+          <Field label="Currency"><Select value={f.currency} onChange={set("currency")} options={PO_CURRENCIES.map((c) => ({ value: c, label: `${c} — ${QUOTE_CURRENCY_WORDS[c] || c}` }))} /></Field>
+        </div>
+        <Card style={{ padding: 0 }}>
+          <CardHead title="IFRIS invoices being credited" sub="One line per invoice. Refund = invoiced amount − approved (correct) value." right={<Btn size="sm" variant="primary" onClick={() => setF((s) => ({ ...s, lines: [...s.lines, normalizeCreditNoteLine({})] }))}><Plus size={14} />Add invoice</Btn>} />
+          <div style={{ overflowX: "auto" }}>
+            <table style={{ width: "100%", borderCollapse: "collapse", minWidth: 980 }}>
+              <thead><tr><th style={{ ...th, width: 28 }}>No</th><th style={{ ...th, width: 140 }}>Invoice date</th><th style={{ ...th, width: 150 }}>FDN (IFRIS no.)</th><th style={{ ...th, width: 110 }}>GLA ref</th><th style={th}>Credit note remarks</th><th style={{ ...th, width: 130 }}>Invoiced</th><th style={{ ...th, width: 130 }}>Approved value</th><th style={{ ...th, textAlign: "right", width: 110 }}>Refund</th><th style={{ ...th, width: 30 }} /></tr></thead>
+              <tbody>
+                {t.lines.map((l, i) => (
+                  <tr key={i}>
+                    <td style={{ ...td, paddingTop: 12, color: "var(--muted)" }}>{i + 1}</td>
+                    <td style={td}><Input type="date" value={l.invoiceDate} onChange={(e) => setLine(i, "invoiceDate", e.target.value)} /></td>
+                    <td style={td}><Input value={l.fdn} onChange={(e) => setLine(i, "fdn", e.target.value)} placeholder="1252628500771" className="mono" /></td>
+                    <td style={td}><Input value={l.glaRef} onChange={(e) => setLine(i, "glaRef", e.target.value)} placeholder="INV000301" className="mono" /></td>
+                    <td style={td}><textarea value={l.remarks} onChange={(e) => setLine(i, "remarks", e.target.value)} rows={2} placeholder="e.g. Over invoiced above the approved engineer's invoice value" style={{ ...controlStyle, resize: "vertical", minHeight: 40, fontSize: 13 }} /></td>
+                    <td style={td}><Input type="number" min={0} value={l.invoicedAmount || ""} onChange={(e) => setLine(i, "invoicedAmount", e.target.value)} /></td>
+                    <td style={td}><Input type="number" min={0} value={l.approvedValue} onChange={(e) => setLine(i, "approvedValue", e.target.value)} /></td>
+                    <td style={{ ...td, paddingTop: 12, textAlign: "right", fontFamily: "var(--font-mono)", fontWeight: 700, color: l.refund ? "var(--success)" : "var(--muted)" }}>{fmtN(l.refund)}</td>
+                    <td style={{ ...td, paddingTop: 9 }}><button type="button" disabled={f.lines.length === 1} onClick={() => setF((s) => ({ ...s, lines: s.lines.filter((_, j) => j !== i) }))} title="Remove" style={{ border: "none", background: "transparent", cursor: "pointer", color: "var(--danger)", padding: 2 }}><X size={14} /></button></td>
+                  </tr>
+                ))}
+                <tr>
+                  <td style={td} /><td colSpan={4} style={{ ...td, fontWeight: 700, textAlign: "right", paddingTop: 10 }}>TOTALS</td>
+                  <td style={{ ...td, fontFamily: "var(--font-mono)", fontWeight: 700, paddingTop: 10 }}>{fmtN(t.invoiced)}</td><td style={{ ...td, fontFamily: "var(--font-mono)", fontWeight: 700, paddingTop: 10 }}>{fmtN(t.approved)}</td>
+                  <td style={{ ...td, textAlign: "right", fontFamily: "var(--font-mono)", fontWeight: 800, color: "var(--brand)", paddingTop: 10 }}>{cur} {fmtN(t.refund)}</td><td style={td} />
+                </tr>
+              </tbody>
+            </table>
+          </div>
+          <div style={{ padding: "10px 16px", fontSize: 12.5, background: "var(--surface-2)", borderTop: "1px solid var(--border)" }}>
+            <b>Amount in words: </b><span style={{ color: "var(--brand)", fontStyle: "italic", fontWeight: 600 }}>{poAmountWords(t.refund)} {QUOTE_CURRENCY_WORDS[cur] || cur} only</span>
+          </div>
+        </Card>
+        <Field label="Notes (optional)" full><Textarea value={f.notes} onChange={set("notes")} placeholder="e.g. Refund to be offset against the next invoice" /></Field>
+      </div>
+    </Modal>
+  );
+}
+
+function CreditNotePreview({ ctx, cn: raw }) {
+  const c = normalizeCreditNote(raw);
+  const t = creditNoteTotals(c);
+  const manage = isHrOrAdmin(ctx);
+  const cell = { padding: "7px 8px", borderBottom: "1px solid var(--border)", fontSize: 12.5, verticalAlign: "top" };
+  return (
+    <Modal wide title={`Credit Note: ${c.cnNo}`} sub={`${c.client} · ${creditNoteStatusLabel(c.status)}`} onClose={() => ctx.setModal(null)}
+      footer={<>
+        <Btn onClick={() => ctx.setModal(null)}>Close</Btn>
+        {manage && c.status === "draft" && <Btn onClick={() => ctx.setModal(() => (cc) => <CreditNoteForm ctx={cc} id={c.id} />)}><Pencil size={14} />Edit</Btn>}
+        <Btn onClick={() => excelCreditNote(ctx, raw)}><Download size={14} />Excel</Btn>
+        <Btn variant="primary" onClick={() => printCreditNote(ctx, raw)}><Printer size={14} />Download PDF</Btn>
+      </>}>
+      <div style={{ display: "flex", gap: 8, flexWrap: "wrap", marginBottom: 12, alignItems: "center" }}>
+        <Pill tone={creditNoteStatusTone(c.status)}>{creditNoteStatusLabel(c.status)}</Pill>
+        <span style={{ fontSize: 12.5, color: "var(--text-2)" }}>Issue date {fmtDate(c.date)}{c.buyerTin ? ` · Buyer TIN ${c.buyerTin}` : ""}{c.issuedBy ? ` · issued by ${c.issuedBy.name} ${fmtDate(c.issuedBy.at)}` : ""}</span>
+      </div>
+      {c.status === "void" && c.voided && <Banner Icon={Ban} tone="warning"><b>Voided</b> by {c.voided.name} on {fmtDate(c.voided.at)}: {c.voided.reason}</Banner>}
+      <div style={{ overflowX: "auto" }}>
+        <table style={{ width: "100%", borderCollapse: "collapse", minWidth: 820 }}>
+          <thead><tr style={{ background: "var(--surface-2)" }}>{["No", "Date", "FDN", "Remarks", "Invoiced", "GLA Ref", "Approved value", "Refund"].map((h, i) => <th key={h} style={{ ...cell, fontSize: 10.5, textTransform: "uppercase", letterSpacing: ".04em", color: "var(--text-2)", textAlign: i >= 4 && h !== "GLA Ref" ? "right" : "left" }}>{h}</th>)}</tr></thead>
+          <tbody>
+            {t.lines.map((l, i) => (
+              <tr key={i}>
+                <td style={cell}>{i + 1}</td><td style={cell}>{fmtDate(l.invoiceDate)}</td><td style={{ ...cell, fontFamily: "var(--font-mono)" }}>{l.fdn}</td><td style={cell}>{l.remarks}</td>
+                <td style={{ ...cell, textAlign: "right", fontFamily: "var(--font-mono)" }}>{fmtN(l.invoicedAmount)}</td><td style={{ ...cell, fontFamily: "var(--font-mono)" }}>{l.glaRef}</td>
+                <td style={{ ...cell, textAlign: "right", fontFamily: "var(--font-mono)" }}>{fmtN(l.approvedValue)}</td><td style={{ ...cell, textAlign: "right", fontFamily: "var(--font-mono)", fontWeight: 700 }}>{fmtN(l.refund)}</td>
+              </tr>
+            ))}
+            <tr style={{ background: "var(--surface-2)", fontWeight: 700 }}>
+              <td style={cell} /><td colSpan={3} style={{ ...cell, textAlign: "right" }}>TOTALS</td><td style={{ ...cell, textAlign: "right", fontFamily: "var(--font-mono)" }}>{fmtN(t.invoiced)}</td><td style={cell} />
+              <td style={{ ...cell, textAlign: "right", fontFamily: "var(--font-mono)" }}>{fmtN(t.approved)}</td><td style={{ ...cell, textAlign: "right", fontFamily: "var(--font-mono)", color: "var(--brand)" }}>{c.currency} {fmtN(t.refund)}</td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
+      <div style={{ marginTop: 12, fontSize: 12.5, fontStyle: "italic", color: "var(--brand)", fontWeight: 600 }}>{poAmountWords(t.refund)} {QUOTE_CURRENCY_WORDS[c.currency] || c.currency} only</div>
+      {c.notes && <div style={{ marginTop: 8, fontSize: 12.5, color: "var(--text-2)" }}><b>Notes:</b> {c.notes}</div>}
+      <div style={{ marginTop: 8, fontSize: 11.5, color: "var(--muted)" }}>This credit note offsets the IFRIS invoice(s) listed; the original invoices are not altered.</div>
+    </Modal>
   );
 }
 
@@ -7105,6 +7340,24 @@ function ClientView({ ctx, id }) {
           </div>
         ))}
       </div>
+      {(() => {
+        const cns = (ctx.store.creditNotes || []).filter((x) => x.clientId === c.id).map(normalizeCreditNote).sort((x, y) => String(y.date).localeCompare(String(x.date)));
+        if (!cns.length) return null;
+        return (
+          <div style={{ marginTop: 14 }}>
+            <div style={{ fontFamily: "var(--font-mono)", fontSize: 10.5, letterSpacing: ".08em", textTransform: "uppercase", color: "var(--muted)", marginBottom: 6 }}>Credit notes · {cns.length}</div>
+            {cns.map((x) => (
+              <div key={x.id} style={{ display: "flex", alignItems: "center", gap: 12, fontSize: 12.5, padding: "6px 0", borderBottom: "1px solid var(--border)" }}>
+                <span className="mono" style={{ fontWeight: 600, color: "var(--brand)", cursor: "pointer", minWidth: 92 }} onClick={() => ctx.setModal(() => (cc) => <CreditNotePreview ctx={cc} cn={x} />)}>{x.cnNo}</span>
+                <span style={{ color: "var(--text-2)", minWidth: 84 }}>{fmtDate(x.date)}</span>
+                <span style={{ flex: 1, color: "var(--text)", minWidth: 0, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>FDN {x.lines.map((l) => l.fdn).join(", ")}</span>
+                <span className="mono" style={{ fontWeight: 600 }}>{x.currency} {fmtN(creditNoteTotals(x).refund)}</span>
+                <Pill tone={creditNoteStatusTone(x.status)}>{creditNoteStatusLabel(x.status)}</Pill>
+              </div>
+            ))}
+          </div>
+        );
+      })()}
     </Modal>
   );
 }

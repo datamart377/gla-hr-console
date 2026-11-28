@@ -24,7 +24,7 @@ const PREFIXES = {
   ledger_columns: "col", payroll_runs: "PR", suppliers: "SUP",
   supplier_schedule: "SL", supplier_runs: "SPR", advances: "ADV",
   stock_items: "STK", stock_movements: "MOV", stock_closings: "CLS",
-  bank_approvals: "BAPP", requisitions: "REQ", quotations: "QUO", clients: "CLI",
+  bank_approvals: "BAPP", requisitions: "REQ", quotations: "QUO", clients: "CLI", credit_notes: "CN",
   tenancy_meta: "TM", tenancy_properties: "PRP", tenancy_tenants: "TEN", tenancy_leases: "LSE",
   tenancy_payments: "PAY", tenancy_charges: "CHG", tenancy_maintenance: "MNT",
 };
@@ -63,7 +63,7 @@ export async function liveRole(roleId) {
 }
 export const permits = (role, gate) => !role || !gate || ((role[gate[0]] || {})[gate[1]] !== false);
 // Without these, a management user reads the collection like staff would.
-const READ_GATE = { payroll_runs: ["modules", "payroll"], quotations: ["modules", "quotations"], clients: ["modules", "quotations"] };
+const READ_GATE = { payroll_runs: ["modules", "payroll"], quotations: ["modules", "quotations"], clients: ["modules", "quotations"], credit_notes: ["modules", "quotations"] };
 // Without these, a management user writes the collection like staff would.
 const WRITE_GATE = {
   employees: ["actions", "editEmployees"],
@@ -79,6 +79,7 @@ const WRITE_GATE = {
   stock_closings: ["actions", "manageStock"],
   quotations: ["modules", "quotations"],
   clients: ["modules", "quotations"],
+  credit_notes: ["modules", "quotations"],
 };
 // Does this user act with management powers on `table` for `mode`?
 async function mgmtFor(req, table, mode) {
@@ -126,6 +127,63 @@ async function shapePurchaseOrder(req, patch, existing) {
     out.rejection = { by: req.user.empId || "", name: req.user.name || r.name || "HR & Admin", at: now, reason: String(r.reason || "").slice(0, 500) };
   }
   return out;
+}
+
+// ---- Credit notes ---------------------------------------------------------
+// Issued by HR & Admin to correct an invoice raised in URA's IFRIS system. Each
+// line references the IFRIS invoice (FDN + date); the refund is computed here.
+// Draft -> issued (locked, signed) -> void (with a reason). Never edited once issued.
+const CN_NO_RE = /^[A-Za-z0-9][A-Za-z0-9\-\/.]{0,39}$/;
+async function shapeCreditNote(req, patch, existing) {
+  const now = new Date().toISOString();
+  const me = { by: req.user.empId || "", name: req.user.name || req.user.email || "", role: req.user.role, at: now };
+  const out = { ...patch };
+  const voidReason = out.voidReason; delete out.voidReason;
+  delete out.issuedBy; delete out.voided; delete out.createdBy;
+  const cur = existing || {};
+  const from = existing ? (cur.status || "draft") : null;
+  const next = out.status || from || "draft";
+  if (!["draft", "issued", "void"].includes(next)) return { error: "Unknown credit note status." };
+  const content = ["cnNo", "clientId", "client", "buyerTin", "date", "currency", "lines", "notes"];
+  const editsContent = !existing || content.some((k) => k in out && JSON.stringify(out[k]) !== JSON.stringify(cur[k]));
+  if (existing && from !== "draft" && editsContent) return { error: "An issued credit note can't be changed. Void it and issue a new one." };
+  if (from === "void") return { error: "This credit note has been voided." };
+  if (from === "issued" && next === "draft") return { error: "An issued credit note can't go back to draft — void it instead." };
+  if (!existing) out.createdBy = me;
+  const doc = { ...cur, ...out };
+  if (editsContent || next === "issued") {
+    if (!CN_NO_RE.test(String(doc.cnNo || "").trim())) return { error: "Enter the credit note number (e.g. CH-001-26)." };
+    const { rows: cl } = await query(`SELECT doc FROM clients WHERE id = $1`, [doc.clientId || ""]);
+    if (!cl.length) return { error: "Choose the client (buyer) from the Client register." };
+    out.client = cl[0].doc.name || doc.client || "";
+    const lines = Array.isArray(doc.lines) ? doc.lines : [];
+    if (!lines.length) return { error: "Add at least one IFRIS invoice to credit." };
+    const clean = [];
+    for (const [i, l] of lines.entries()) {
+      const n = i + 1;
+      const inv = Number(l.invoicedAmount) || 0, ok = Number(l.approvedValue);
+      if (!String(l.fdn || "").trim()) return { error: `Line ${n}: enter the IFRIS invoice number (FDN).` };
+      if (!/^\d{4}-\d{2}-\d{2}$/.test(String(l.invoiceDate || ""))) return { error: `Line ${n}: enter the IFRIS invoice date.` };
+      if (!(inv > 0)) return { error: `Line ${n}: enter the amount invoiced in IFRIS.` };
+      if (!(ok >= 0) || l.approvedValue === "" || l.approvedValue == null) return { error: `Line ${n}: enter the approved (correct) invoice value.` };
+      if (ok >= inv) return { error: `Line ${n}: the approved value must be less than the invoiced amount — a credit note reduces what was invoiced.` };
+      if (!String(l.remarks || "").trim()) return { error: `Line ${n}: say why the invoice is being credited.` };
+      clean.push({ invoiceDate: l.invoiceDate, fdn: String(l.fdn).trim().slice(0, 40), glaRef: String(l.glaRef || "").trim().slice(0, 40), remarks: String(l.remarks).trim().slice(0, 300), invoicedAmount: Math.round(inv), approvedValue: Math.round(ok), refund: Math.round(inv - ok) });
+    }
+    out.lines = clean;
+    out.refundTotal = clean.reduce((a, l) => a + l.refund, 0);
+    out.cnNo = String(doc.cnNo).trim();
+    const dup = await query(`SELECT id FROM credit_notes WHERE lower(doc->>'cnNo') = lower($1) AND id <> $2 AND COALESCE(doc->>'status','') <> 'void'`, [out.cnNo, existing ? cur.id || "" : ""]);
+    if (dup.rows.length) return { error: `Credit note number ${out.cnNo} is already used.` };
+  }
+  if (next === "issued" && from !== "issued") out.issuedBy = me;
+  if (next === "void" && from !== "void") {
+    if (from !== "issued") return { error: "Only an issued credit note can be voided — delete a draft instead." };
+    if (!String(voidReason || "").trim()) return { error: "Give a reason for voiding this credit note." };
+    out.voided = { ...me, reason: String(voidReason).trim().slice(0, 300) };
+  }
+  out.status = next;
+  return { out };
 }
 
 // ---- Quotation approval -------------------------------------------------
@@ -531,6 +589,12 @@ export function crudRouter(table) {
         if (!STAFF_CREATE.has(table)) return res.status(403).json({ error: "You do not have permission to create this record." });
         body[OWN_FIELD[table]] = req.user.empId; // force the new row to belong to the caller
       }
+      if (table === "credit_notes") {
+        if (!isHrAdmin(req)) return res.status(403).json({ error: "Only HR & Admin can create credit notes." });
+        const shaped = await shapeCreditNote(req, body, null);
+        if (shaped.error) return res.status(400).json({ error: shaped.error });
+        Object.keys(body).forEach((k) => { if (k !== "id") delete body[k]; }); Object.assign(body, shaped.out);
+      }
       if (table === "quotations") {
         const revProblem = await prepareRevision(body);
         if (revProblem) return res.status(400).json({ error: revProblem });
@@ -625,6 +689,14 @@ export function crudRouter(table) {
         if (shaped.error) return res.status(403).json({ error: shaped.error });
         patch = shaped.out;
       }
+      if (table === "credit_notes") {
+        if (!isHrAdmin(req)) return res.status(403).json({ error: "Only HR & Admin can change credit notes." });
+        const cur = await query(`SELECT id, doc FROM credit_notes WHERE id = $1`, [req.params.id]);
+        if (!cur.rows.length) return res.status(404).json({ error: "Record not found." });
+        const shaped = await shapeCreditNote(req, patch, { ...(cur.rows[0].doc || {}), id: cur.rows[0].id });
+        if (shaped.error) return res.status(400).json({ error: shaped.error });
+        patch = shaped.out;
+      }
       if (table === "clients" && "name" in patch) {
         if (!String(patch.name || "").trim()) return res.status(400).json({ error: "Enter the client's name." });
         if (await clientNameTaken(patch.name, req.params.id)) return res.status(409).json({ error: `A client named "${String(patch.name).trim()}" already exists.` });
@@ -667,6 +739,11 @@ export function crudRouter(table) {
       // Finance (and other roles) can add and edit clients, but only HR & Admin
       // may delete one — whatever the role's "Delete records" setting.
       if (table === "clients" && !isHrAdmin(req)) return res.status(403).json({ error: "Only HR & Admin can delete a client." });
+      if (table === "credit_notes") {
+        if (!isHrAdmin(req)) return res.status(403).json({ error: "Only HR & Admin can delete credit notes." });
+        const cur = await query(`SELECT doc->>'status' AS status FROM credit_notes WHERE id = $1`, [req.params.id]);
+        if (cur.rows[0] && cur.rows[0].status && cur.rows[0].status !== "draft") return res.status(400).json({ error: "An issued credit note can't be deleted — void it instead, so the record is kept." });
+      }
       if (table === "clients") {
         const used = await query(`SELECT count(*)::int AS n FROM quotations WHERE doc->>'clientId' = $1`, [req.params.id]);
         if (used.rows[0].n) return res.status(409).json({ error: `This client has ${used.rows[0].n} quotation(s) on record and can't be deleted. Mark the client Inactive instead.` });

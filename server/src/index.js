@@ -107,6 +107,7 @@ const COLLECTIONS = {
   "purchase-orders": "purchase_orders",
   quotations: "quotations",
   clients: "clients",
+  "credit-notes": "credit_notes",
   // Administrator's personal tenancy module (admin-only, see crud.js)
   "tenancy-meta": "tenancy_meta",
   "tenancy-properties": "tenancy_properties",

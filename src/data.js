@@ -571,11 +571,58 @@ export function nextQuoteNumber(existing = []) {
   return `Gla/${String(n).padStart(3, "0")}/${yy}`;
 }
 
+/* ------------------------------ credit notes ------------------------------ */
+// A credit note corrects an invoice raised outside IHRSM in URA's IFRIS/EFRIS
+// system. It references that invoice (FDN, date, GLA ref) and offsets the error
+// with a refund; the original IFRIS invoice itself is never changed.
+export const CREDIT_NOTE_STATUSES = ["draft", "issued", "void"];
+export const creditNoteStatusLabel = (s) => ({ draft: "Draft", issued: "Issued", void: "Void" }[s] || s);
+export const creditNoteStatusTone = (s) => ({ draft: "muted", issued: "success", void: "danger" }[s] || "muted");
+export function normalizeCreditNoteLine(l = {}) {
+  return {
+    invoiceDate: l.invoiceDate || "",            // date of the IFRIS invoice being corrected
+    fdn: String(l.fdn || "").trim(),              // IFRIS fiscal document number (invoice no.)
+    glaRef: String(l.glaRef || "").trim(),        // Global Link's own invoice reference, e.g. INV000301
+    remarks: l.remarks || "",
+    invoicedAmount: Number(l.invoicedAmount) || 0,
+    approvedValue: l.approvedValue === "" || l.approvedValue == null ? "" : Number(l.approvedValue) || 0,
+  };
+}
+export function normalizeCreditNote(c = {}) {
+  const lines = (Array.isArray(c.lines) ? c.lines : []).map(normalizeCreditNoteLine);
+  return {
+    id: c.id, cnNo: c.cnNo || "", clientId: c.clientId || "", client: c.client || "", buyerTin: c.buyerTin || "",
+    date: c.date || new Date().toISOString().slice(0, 10), currency: c.currency || "UGX",
+    lines: lines.length ? lines : [normalizeCreditNoteLine({})],
+    notes: c.notes || "",
+    status: CREDIT_NOTE_STATUSES.includes(c.status) ? c.status : "draft",
+    issuedBy: c.issuedBy || null, voided: c.voided || null, createdBy: c.createdBy || null,
+    createdAt: c.createdAt || "", updatedAt: c.updatedAt || "",
+  };
+}
+// Refund per line = amount invoiced in IFRIS − the value that should have been invoiced.
+export function creditNoteTotals(c) {
+  const lines = (c.lines || []).map((l) => { const inv = Number(l.invoicedAmount) || 0; const ok = Number(l.approvedValue) || 0; return { ...l, refund: Math.max(0, inv - ok) }; });
+  return { lines, invoiced: lines.reduce((a, l) => a + (Number(l.invoicedAmount) || 0), 0), approved: lines.reduce((a, l) => a + (Number(l.approvedValue) || 0), 0), refund: lines.reduce((a, l) => a + l.refund, 0) };
+}
+// Next number in the CH-NNN-YY series (as on Global Link's credit notes).
+export function nextCreditNoteNo(existing = []) {
+  const yy = String(new Date().getFullYear()).slice(-2);
+  const nums = (existing || []).map((c) => { const m = /^CH-(\d+)-(\d{2})$/i.exec(String(c.cnNo || "").trim()); return m && m[2] === yy ? Number(m[1]) : 0; });
+  return `CH-${String((nums.length ? Math.max(0, ...nums) : 0) + 1).padStart(3, "0")}-${yy}`;
+}
+
 // Demo quotation (mock build only — the live table starts empty): the Global
 // Link "Mayuge pole lights" quote for Vivo Energy.
 data.clients = [
   normalizeClient({ id: "CLI-001", name: "VIVO ENERGY", category: "Oil & Gas / Fuel Stations", contactPerson: "Irene", phone: "+256 312 260 000", email: "", address: "Kampala, Uganda", sites: ["SUL Mayuge", "Shell Ndeeba"], status: "Active", notes: "Shell-branded service stations (Vivo Energy Uganda)." }),
   normalizeClient({ id: "CLI-002", name: "TotalEnergies Marketing Uganda", category: "Oil & Gas / Fuel Stations", contactPerson: "Procurement", phone: "+256 414 000 000", address: "Kampala, Uganda", sites: ["TotalEnergies Ntinda"], status: "Active" }),
+];
+
+data.creditNotes = [
+  normalizeCreditNote({ id: "CN-0001", cnNo: "CH-001-26", clientId: "CLI-002", client: "TotalEnergies Marketing Uganda", buyerTin: "1000024845", date: "2026-03-02", currency: "UGX", status: "issued",
+    lines: [{ invoiceDate: "2025-07-29", fdn: "1252628500771", glaRef: "INV000301", remarks: "Over invoiced above the approved engineer's invoice value", invoicedAmount: 32119600, approvedValue: 31523700 }],
+    issuedBy: { name: "Sarah Nakato", role: "hr", at: "2026-03-02T09:00:00Z" } }),
 ];
 
 data.quotations = [

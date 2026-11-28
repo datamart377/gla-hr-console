@@ -31,6 +31,7 @@ export const requisitionsApi = impl.requisitionsApi;
 export const purchaseOrdersApi = impl.purchaseOrdersApi;
 export const quotationsApi = impl.quotationsApi;
 export const clientsApi = impl.clientsApi;
+export const creditNotesApi = impl.creditNotesApi;
 export const tenancyMetaApi = impl.tenancyMetaApi;
 export const tenancyPropertiesApi = impl.tenancyPropertiesApi;
 export const tenancyTenantsApi = impl.tenancyTenantsApi;

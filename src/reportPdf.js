@@ -703,6 +703,98 @@ export function downloadServiceCertificatePdf(e) {
   doc.save(`Certificate-of-Service-${e.id}.pdf`);
 }
 
+/* ------------------------------ credit note ------------------------------ */
+/**
+ * downloadCreditNotePdf(cn) — a credit note in the Global Link format: letterhead,
+ * "Credit Note: CH-001-26", print date, BUYER, then one row per IFRIS invoice
+ * credited (Date, FDN, TIN, remarks, invoiced amount, currency, GLA ref, approved
+ * invoice value, refund), totals, grand total, amount in words and the approved
+ * signatory. Draft / void credit notes carry a watermark and no signature.
+ */
+export function downloadCreditNotePdf(cn) {
+  const doc = new jsPDF({ orientation: "landscape", unit: "pt", format: "a4" });
+  const pageW = doc.internal.pageSize.getWidth();
+  const pageH = doc.internal.pageSize.getHeight();
+  const guard = letterheadGuard();
+  const cur = cn.currency || "UGX";
+  const CURRENCY_WORDS = { UGX: "Uganda Shillings", USD: "US Dollars", EUR: "Euros", GBP: "Pounds Sterling", AED: "UAE Dirhams", KES: "Kenya Shillings" };
+  const lines = (cn.lines || []).map((l) => { const inv = Number(l.invoicedAmount) || 0, ok = Number(l.approvedValue) || 0; return { ...l, inv, ok, refund: Math.max(0, inv - ok) }; });
+  const tInv = lines.reduce((a, l) => a + l.inv, 0), tOk = lines.reduce((a, l) => a + l.ok, 0), tRef = lines.reduce((a, l) => a + l.refund, 0);
+  const notIssued = cn.status !== "issued";
+  const money2 = (n) => Number(n || 0).toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+
+  let y = drawLetterhead(doc);
+  drawTopRightQR(doc, [`${COMPANY.name} — CREDIT NOTE`, `No: ${cn.cnNo}`, `Buyer: ${cn.client || "-"}`, `Refund: ${cur} ${voMoney(tRef)}`, `FDN: ${lines.map((l) => l.fdn).join(", ")}`, `Status: ${cn.status}`].join("\n"));
+  // "Credit Note: CH-001-26"   Print Date/Time: …
+  doc.setFont("helvetica", "bolditalic"); doc.setFontSize(18); doc.setTextColor(84, 110, 150);
+  doc.text(`Credit Note: ${cn.cnNo || ""}${cn.status === "draft" ? "  (DRAFT)" : cn.status === "void" ? "  (VOID)" : ""}`, MARGIN, y + 10);
+  doc.setFont("helvetica", "bold"); doc.setFontSize(10); doc.setTextColor(...INK);
+  doc.text("Print Date/Time:", pageW / 2 - 40, y + 8);
+  doc.setFont("helvetica", "italic"); doc.setTextColor(...BODY);
+  doc.text(new Date().toLocaleString("en-US", { weekday: "long", year: "numeric", month: "long", day: "numeric", hour: "2-digit", minute: "2-digit" }), pageW / 2 + 52, y + 8);
+  doc.setFont("helvetica", "normal"); doc.setFontSize(8.5);
+  doc.text(`Issue date: ${voDate(cn.date)}`, pageW / 2 + 52, y + 21);
+  y += 42;
+  doc.setFont("helvetica", "bold"); doc.setFontSize(11); doc.setTextColor(...INK);
+  doc.text("BUYER :", pageW / 2 - 40, y);
+  doc.setFont("helvetica", "bolditalic"); doc.setFontSize(13);
+  doc.text(String(cn.client || "").toUpperCase(), pageW / 2 + 52, y);
+  y += 14;
+
+  const head = ["No", "Date", "FDN", "TIN", "Credit Note Remarks", "Invoiced Amount", "Curr", "GLA Ref", "Approved invoice Value", "Refund Amount"];
+  const body = lines.map((l, i) => [String(i + 1), voDate(l.invoiceDate), l.fdn, cn.buyerTin || "", l.remarks || "", voMoney(l.inv), cur, l.glaRef || "", money2(l.ok), money2(l.refund)]);
+  const st = (extra) => ({ fontStyle: "bold", textColor: INK, fillColor: [222, 222, 222], ...extra });
+  body.push([{ content: "TOTALS", colSpan: 5, styles: st({ halign: "right" }) }, { content: voMoney(tInv), styles: st({ halign: "right" }) }, { content: "", styles: st() }, { content: "", styles: st() }, { content: money2(tOk), styles: st({ halign: "right" }) }, { content: money2(tRef), styles: st({ halign: "right" }) }]);
+  body.push([{ content: "GRAND TOTALS", colSpan: 9, styles: { fontStyle: "bolditalic", halign: "right", textColor: INK } }, { content: money2(tRef), styles: { fontStyle: "bolditalic", halign: "right", textColor: INK, fillColor: [248, 228, 216] } }]);
+  autoTable(doc, {
+    head: [head], body, startY: y + 4, theme: "grid",
+    margin: { left: MARGIN, right: MARGIN, top: CONT_TOP, bottom: 42 },
+    styles: { font: "helvetica", fontSize: 8.5, cellPadding: 5, textColor: INK, lineColor: [40, 40, 40], lineWidth: 0.6, valign: "middle" },
+    headStyles: { fillColor: [197, 217, 238], textColor: INK, fontStyle: "bold", halign: "center", fontSize: 8.5 },
+    columnStyles: { 0: { cellWidth: 22, halign: "center" }, 1: { cellWidth: 62 }, 2: { cellWidth: 80 }, 3: { cellWidth: 62 }, 4: { cellWidth: 150, halign: "center" }, 5: { halign: "right" }, 6: { cellWidth: 34, halign: "center", fontStyle: "bold" }, 7: { halign: "center" }, 8: { halign: "right", fillColor: [255, 247, 140] }, 9: { halign: "right" } },
+    didDrawPage: (d) => guard(doc, d.pageNumber),
+  });
+  y = doc.lastAutoTable.finalY;
+  // Amount in words band.
+  doc.setFillColor(248, 228, 216); doc.rect(MARGIN, y, pageW - MARGIN * 2, 26, "F");
+  doc.setDrawColor(40, 40, 40); doc.setLineWidth(0.8); doc.rect(MARGIN, y, pageW - MARGIN * 2, 26);
+  doc.setFont("helvetica", "bolditalic"); doc.setFontSize(10); doc.setTextColor(...INK);
+  doc.text(`${numberToWords(tRef)} ${CURRENCY_WORDS[cur] || cur} only`, pageW - MARGIN - 10, y + 17, { align: "right" });
+  y += 26;
+  if (cn.notes && String(cn.notes).trim()) {
+    doc.setFont("helvetica", "normal"); doc.setFontSize(8.5); doc.setTextColor(...BODY);
+    doc.text(doc.splitTextToSize(String(cn.notes).trim(), pageW - MARGIN * 2), MARGIN, y + 16); y += 22;
+  }
+  doc.setFont("helvetica", "italic"); doc.setFontSize(8); doc.setTextColor(...MUTED);
+  doc.text("This credit note offsets the amounts shown on the IFRIS invoices listed above. The original invoices are not altered.", MARGIN, y + 14);
+  // Approved signatory.
+  const sig = SIGNATORIES[0] || {};
+  let sy = y + 40;
+  if (sy + 90 > pageH - 44) { doc.addPage(); guard(doc, doc.getNumberOfPages()); sy = drawLetterhead(doc) + 26; }
+  doc.setFont("helvetica", "bolditalic"); doc.setFontSize(11); doc.setTextColor(...INK);
+  doc.text("Approved Signatory", MARGIN, sy);
+  doc.setFont("helvetica", "normal"); doc.setFontSize(10.5);
+  doc.text(String(sig.name || ""), MARGIN, sy + 22);
+  if (sig.title) { doc.setFont("helvetica", "bold"); doc.setFontSize(8.8); doc.setTextColor(...BRAND); doc.text(String(sig.title), MARGIN, sy + 35); }
+  if (sig.contact) { doc.setFont("helvetica", "normal"); doc.setFontSize(9.5); doc.setTextColor(...BODY); doc.text(String(sig.contact), MARGIN, sy + 49); }
+  const img = notIssued ? null : sigImageOf(sig);
+  if (img) drawSigImage(doc, img, MARGIN + 250, sy + 54, 150, 64);
+  if (cn.status === "issued" && cn.issuedBy) { doc.setFont("helvetica", "italic"); doc.setFontSize(8); doc.setTextColor(...MUTED); doc.text(`Issued ${voDate(cn.issuedBy.at)} by ${cn.issuedBy.name}`, MARGIN, sy + 63); }
+  if (cn.status === "void" && cn.voided) { doc.setFont("helvetica", "bold"); doc.setFontSize(9); doc.setTextColor(190, 40, 30); doc.text(`VOID — ${cn.voided.reason || ""} (${voDate(cn.voided.at)}, ${cn.voided.name})`, MARGIN, sy + 63); }
+
+  drawFooters(doc);
+  if (notIssued) {
+    for (let pg = 1; pg <= doc.getNumberOfPages(); pg++) {
+      doc.setPage(pg);
+      try { doc.saveGraphicsState(); doc.setGState(new doc.GState({ opacity: 0.1 })); } catch (e) { /* older jsPDF */ }
+      doc.setFont("helvetica", "bold"); doc.setFontSize(120); doc.setTextColor(200, 60, 50);
+      doc.text(cn.status === "void" ? "VOID" : "DRAFT", pageW / 2, pageH / 2 + 40, { align: "center", angle: 25 });
+      try { doc.restoreGraphicsState(); } catch (e) { /* noop */ }
+    }
+  }
+  doc.save(`Credit-Note-${String(cn.cnNo || cn.id).replace(/[/\\\s]/g, "-")}${cn.status === "draft" ? "-DRAFT" : cn.status === "void" ? "-VOID" : ""}.pdf`);
+}
+
 /* ---------------------------- purchase order ----------------------------- */
 /**
  * downloadPurchaseOrderPdf(po) — a branded Purchase Order issued to a supplier
