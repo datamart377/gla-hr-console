@@ -810,7 +810,7 @@ export function downloadCreditNotePdf(cn, client = null) {
 
   // Credit statement — below the notes.
   doc.setFont("helvetica", "italic"); doc.setFontSize(9); doc.setTextColor(...BODY);
-  const stmt = doc.splitTextToSize("Your account has been credited with the amounts below to correct the following invoice(s) raised in URA EFRIS.", pageW - MARGIN * 2);
+  const stmt = doc.splitTextToSize("Your account has been credited with the amounts above to correct the following invoice(s) raised.", pageW - MARGIN * 2);
   if (y + 18 + stmt.length * 11 > pageH - 60) { doc.addPage(); guard(doc, doc.getNumberOfPages()); y = drawLetterhead(doc) + 10; }
   doc.text(stmt, MARGIN, y + 18); y += 8 + stmt.length * 11;
 
