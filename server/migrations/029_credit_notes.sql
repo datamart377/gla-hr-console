@@ -1,6 +1,6 @@
 -- 029_credit_notes.sql
--- Credit notes issued to clients to correct invoices raised in URA's IFRIS
--- system (referenced by FDN / date / GLA ref; the IFRIS invoice is unchanged).
+-- Credit notes issued to clients to correct invoices raised in URA's EFRIS
+-- system (referenced by FDN / date / GLA ref; the EFRIS invoice is unchanged).
 -- Readable with the "Clients & quotations" module; created, issued and voided
 -- by HR & Admin only (enforced in crud.js).
 CREATE TABLE IF NOT EXISTS credit_notes (

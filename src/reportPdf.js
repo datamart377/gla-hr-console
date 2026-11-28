@@ -711,7 +711,7 @@ export function downloadServiceCertificatePdf(e) {
 /* ------------------------------ credit note ------------------------------ */
 /**
  * downloadCreditNotePdf(cn) — a credit note in the Global Link format: letterhead,
- * "Credit Note: CH-001-26", print date, BUYER, then one row per IFRIS invoice
+ * "Credit Note: CH-001-26", print date, BUYER, then one row per EFRIS invoice
  * credited (Date, FDN, TIN, remarks, invoiced amount, currency, GLA ref, approved
  * invoice value, refund), totals, grand total, amount in words and the approved
  * signatory. Draft / void credit notes carry a watermark and no signature.
@@ -771,7 +771,7 @@ export function downloadCreditNotePdf(cn) {
     doc.text(doc.splitTextToSize(String(cn.notes).trim(), pageW - MARGIN * 2), MARGIN, y + 16); y += 22;
   }
   doc.setFont("helvetica", "italic"); doc.setFontSize(8); doc.setTextColor(...MUTED);
-  doc.text("This credit note offsets the amounts shown on the IFRIS invoices listed above. The original invoices are not altered.", MARGIN, y + 14);
+  doc.text("This credit note offsets the amounts shown on the EFRIS invoices listed above. The original invoices are not altered.", MARGIN, y + 14);
   // Approved signatory.
   const sig = SIGNATORIES[0] || {};
   let sy = y + 40;

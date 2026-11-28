@@ -130,8 +130,8 @@ async function shapePurchaseOrder(req, patch, existing) {
 }
 
 // ---- Credit notes ---------------------------------------------------------
-// Issued by HR & Admin to correct an invoice raised in URA's IFRIS system. Each
-// line references the IFRIS invoice (FDN + date); the refund is computed here.
+// Issued by HR & Admin to correct an invoice raised in URA's EFRIS system. Each
+// line references the EFRIS invoice (FDN + date); the refund is computed here.
 // Draft -> issued (locked, signed) -> void (with a reason). Never edited once issued.
 // Numbers are assigned here: the lowest free CH-NNN-YY for the issue year
 // (a voided note's number is free again). Never taken from the client.
@@ -166,14 +166,14 @@ async function shapeCreditNote(req, patch, existing) {
     if (!cl.length) return { error: "Choose the client (buyer) from the Client register." };
     out.client = cl[0].doc.name || doc.client || "";
     const lines = Array.isArray(doc.lines) ? doc.lines : [];
-    if (!lines.length) return { error: "Add at least one IFRIS invoice to credit." };
+    if (!lines.length) return { error: "Add at least one EFRIS invoice to credit." };
     const clean = [];
     for (const [i, l] of lines.entries()) {
       const n = i + 1;
       const inv = Number(l.invoicedAmount) || 0, ok = Number(l.approvedValue);
-      if (!String(l.fdn || "").trim()) return { error: `Line ${n}: enter the IFRIS invoice number (FDN).` };
-      if (!/^\d{4}-\d{2}-\d{2}$/.test(String(l.invoiceDate || ""))) return { error: `Line ${n}: enter the IFRIS invoice date.` };
-      if (!(inv > 0)) return { error: `Line ${n}: enter the amount invoiced in IFRIS.` };
+      if (!String(l.fdn || "").trim()) return { error: `Line ${n}: enter the EFRIS invoice number (FDN).` };
+      if (!/^\d{4}-\d{2}-\d{2}$/.test(String(l.invoiceDate || ""))) return { error: `Line ${n}: enter the EFRIS invoice date.` };
+      if (!(inv > 0)) return { error: `Line ${n}: enter the amount invoiced in EFRIS.` };
       if (!(ok >= 0) || l.approvedValue === "" || l.approvedValue == null) return { error: `Line ${n}: enter the approved (correct) invoice value.` };
       if (ok >= inv) return { error: `Line ${n}: the approved value must be less than the invoiced amount — a credit note reduces what was invoiced.` };
       if (!String(l.remarks || "").trim()) return { error: `Line ${n}: say why the invoice is being credited.` };

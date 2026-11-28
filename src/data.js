@@ -572,16 +572,16 @@ export function nextQuoteNumber(existing = []) {
 }
 
 /* ------------------------------ credit notes ------------------------------ */
-// A credit note corrects an invoice raised outside IHRSM in URA's IFRIS/EFRIS
+// A credit note corrects an invoice raised outside IHRSM in URA's EFRIS
 // system. It references that invoice (FDN, date, GLA ref) and offsets the error
-// with a refund; the original IFRIS invoice itself is never changed.
+// with a refund; the original EFRIS invoice itself is never changed.
 export const CREDIT_NOTE_STATUSES = ["draft", "issued", "void"];
 export const creditNoteStatusLabel = (s) => ({ draft: "Draft", issued: "Issued", void: "Void" }[s] || s);
 export const creditNoteStatusTone = (s) => ({ draft: "muted", issued: "success", void: "danger" }[s] || "muted");
 export function normalizeCreditNoteLine(l = {}) {
   return {
-    invoiceDate: l.invoiceDate || "",            // date of the IFRIS invoice being corrected
-    fdn: String(l.fdn || "").trim(),              // IFRIS fiscal document number (invoice no.)
+    invoiceDate: l.invoiceDate || "",            // date of the EFRIS invoice being corrected
+    fdn: String(l.fdn || "").trim(),              // EFRIS fiscal document number (invoice no.)
     glaRef: String(l.glaRef || "").trim(),        // Global Link's own invoice reference, e.g. INV000301
     remarks: l.remarks || "",
     invoicedAmount: Number(l.invoicedAmount) || 0,
@@ -600,7 +600,7 @@ export function normalizeCreditNote(c = {}) {
     createdAt: c.createdAt || "", updatedAt: c.updatedAt || "",
   };
 }
-// Refund per line = amount invoiced in IFRIS − the value that should have been invoiced.
+// Refund per line = amount invoiced in EFRIS − the value that should have been invoiced.
 export function creditNoteTotals(c) {
   const lines = (c.lines || []).map((l) => { const inv = Number(l.invoicedAmount) || 0; const ok = Number(l.approvedValue) || 0; return { ...l, refund: Math.max(0, inv - ok) }; });
   return { lines, invoiced: lines.reduce((a, l) => a + (Number(l.invoicedAmount) || 0), 0), approved: lines.reduce((a, l) => a + (Number(l.approvedValue) || 0), 0), refund: lines.reduce((a, l) => a + l.refund, 0) };

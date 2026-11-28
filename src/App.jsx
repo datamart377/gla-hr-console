@@ -6908,7 +6908,7 @@ function ClientsPage({ ctx }) {
 }
 
 /* ------------------------------ credit notes ------------------------------ */
-// Credit notes correct invoices raised outside IHRSM in URA's IFRIS system.
+// Credit notes correct invoices raised outside IHRSM in URA's EFRIS system.
 // HR & Admin create, issue and void them; anyone with Clients access can view.
 function printCreditNote(ctx, cn) {
   try {
@@ -6927,7 +6927,7 @@ function excelCreditNote(ctx, raw) {
     title: `CREDIT NOTE: ${cn.cnNo}${cn.status === "draft" ? " (DRAFT)" : cn.status === "void" ? " (VOID)" : ""}`, eyebrow: "CREDIT NOTE",
     subtitle: `${cn.cnNo} · ${cn.client || ""}`,
     meta: [`BUYER: ${(cn.client || "").toUpperCase()}${cn.buyerTin ? `    TIN: ${cn.buyerTin}` : ""}`, `Issue date: ${fmtDate(cn.date)}    Print date: ${fmtDateLong(TODAY)}`,
-      `Amount in words: ${poAmountWords(t.refund)} ${QUOTE_CURRENCY_WORDS[cur] || cur} only`, "Offsets the IFRIS invoices listed; the original invoices are not altered."],
+      `Amount in words: ${poAmountWords(t.refund)} ${QUOTE_CURRENCY_WORDS[cur] || cur} only`, "Offsets the EFRIS invoices listed; the original invoices are not altered."],
     columns: [
       { header: "No", width: 5 }, { header: "Date", width: 12 }, { header: "FDN", width: 18 }, { header: "TIN", width: 13 }, { header: "Credit Note Remarks", width: 40, wrap: true },
       { header: "Invoiced Amount", money: true }, { header: "Curr", width: 6 }, { header: "GLA Ref", width: 12 }, { header: "Approved invoice Value", money: true }, { header: "Refund Amount", money: true },
@@ -6969,7 +6969,7 @@ function CreditNotes({ ctx }) {
         <StatCard Icon={FileText} label="Credit notes" value={all.length} meta={`${all.filter((c) => c.status === "draft").length} draft · ${all.filter((c) => c.status === "void").length} void`} tone="brand" />
         <StatCard Icon={Check} label="Issued" value={issued.length} meta="signed and sent to clients" tone="success" />
         <StatCard Icon={Coins} label="Refunded (UGX)" value={ugxShort(refunded)} meta="credited on issued notes" tone="warning" />
-        <StatCard Icon={Receipt} label="IFRIS invoices credited" value={issued.reduce((a, c) => a + c.lines.length, 0)} meta="corrected by issued notes" tone="accent" />
+        <StatCard Icon={Receipt} label="EFRIS invoices credited" value={issued.reduce((a, c) => a + c.lines.length, 0)} meta="corrected by issued notes" tone="accent" />
       </div>
       <Toolbar>
         <SearchBox value={q} onChange={setQ} placeholder="Search no., client, FDN, GLA ref…" />
@@ -6982,7 +6982,7 @@ function CreditNotes({ ctx }) {
           columns={[
             { label: "Credit note", render: (c) => <span className="mono" style={{ fontWeight: 600, color: "var(--brand)", cursor: "pointer" }} onClick={() => setModal(() => (cc) => <CreditNotePreview ctx={cc} cn={c} />)}>{c.cnNo}</span> },
             { label: "Buyer", render: (c) => <div><div style={{ fontWeight: 600, color: "var(--text)" }}>{c.client}</div>{c.buyerTin && <div style={{ fontSize: 11.5, color: "var(--muted)" }}>TIN {c.buyerTin}</div>}</div> },
-            { label: "IFRIS invoice(s)", render: (c) => <div style={{ fontSize: 12.5 }}>{c.lines.slice(0, 2).map((l, i) => <div key={i}><span className="mono">{l.fdn || "—"}</span><span style={{ color: "var(--muted)" }}> · {fmtDate(l.invoiceDate)}{l.glaRef ? ` · ${l.glaRef}` : ""}</span></div>)}{c.lines.length > 2 && <div style={{ color: "var(--muted)" }}>+{c.lines.length - 2} more</div>}</div> },
+            { label: "EFRIS invoice(s)", render: (c) => <div style={{ fontSize: 12.5 }}>{c.lines.slice(0, 2).map((l, i) => <div key={i}><span className="mono">{l.fdn || "—"}</span><span style={{ color: "var(--muted)" }}> · {fmtDate(l.invoiceDate)}{l.glaRef ? ` · ${l.glaRef}` : ""}</span></div>)}{c.lines.length > 2 && <div style={{ color: "var(--muted)" }}>+{c.lines.length - 2} more</div>}</div> },
             { label: "Issue date", render: (c) => fmtDate(c.date) },
             { label: "Refund", num: true, render: (c) => <span className="mono" style={{ fontWeight: 600 }}>{c.currency} {fmtN(c._t.refund)}</span> },
             { label: "Status", render: (c) => <div><Pill tone={creditNoteStatusTone(c.status)}>{creditNoteStatusLabel(c.status)}</Pill>{c.status === "issued" && c.issuedBy && <div style={{ fontSize: 11, color: "var(--muted)", marginTop: 3 }}>by {c.issuedBy.name}</div>}{c.status === "void" && c.voided && <div style={{ fontSize: 11, color: "var(--danger)", marginTop: 3 }} title={c.voided.reason}>{String(c.voided.reason).slice(0, 34)}</div>}</div> },
@@ -6999,7 +6999,7 @@ function CreditNotes({ ctx }) {
             ) },
           ]}
           rows={rows}
-          empty={all.length ? "No credit notes match your filters." : manage ? "No credit notes yet. Use “New credit note” to correct an invoice raised in IFRIS." : "No credit notes yet."}
+          empty={all.length ? "No credit notes match your filters." : manage ? "No credit notes yet. Use “New credit note” to correct an invoice raised in EFRIS." : "No credit notes yet."}
         />
       </Card>
     </>
@@ -7028,17 +7028,17 @@ function CreditNoteForm({ ctx, id, clientId: presetClientId }) {
     if (!f.clientId) return alert("Choose the buyer (client).");
     for (const [i, l] of f.lines.entries()) {
       const n = i + 1;
-      if (!String(l.fdn).trim()) return alert(`Line ${n}: enter the IFRIS invoice number (FDN).`);
-      if (!l.invoiceDate) return alert(`Line ${n}: enter the IFRIS invoice date.`);
-      if (!(Number(l.invoicedAmount) > 0)) return alert(`Line ${n}: enter the amount invoiced in IFRIS.`);
+      if (!String(l.fdn).trim()) return alert(`Line ${n}: enter the EFRIS invoice number (FDN).`);
+      if (!l.invoiceDate) return alert(`Line ${n}: enter the EFRIS invoice date.`);
+      if (!(Number(l.invoicedAmount) > 0)) return alert(`Line ${n}: enter the amount invoiced in EFRIS.`);
       if (l.approvedValue === "" || !(Number(l.approvedValue) >= 0)) return alert(`Line ${n}: enter the approved (correct) invoice value.`);
       if (Number(l.approvedValue) >= Number(l.invoicedAmount)) return alert(`Line ${n}: the approved value must be less than the invoiced amount.`);
       if (!String(l.remarks).trim()) return alert(`Line ${n}: say why the invoice is being credited.`);
     }
-    // Warn if an IFRIS invoice already has a credit note.
+    // Warn if an EFRIS invoice already has a credit note.
     const others = list.filter((x) => x.id !== (existing && existing.id) && x.status !== "void");
     const dupFdn = f.lines.map((l) => String(l.fdn).trim()).find((fdn) => others.some((x) => (x.lines || []).some((l) => String(l.fdn).trim() === fdn)));
-    if (dupFdn && !window.confirm(`IFRIS invoice ${dupFdn} already has a credit note. Credit it again?`)) return;
+    if (dupFdn && !window.confirm(`EFRIS invoice ${dupFdn} already has a credit note. Credit it again?`)) return;
     if (issue && !window.confirm(`Issue credit note ${cnNo} to ${f.client}?\n\nRefund: ${cur} ${fmtN(t.refund)}. Once issued it is signed and can't be edited (only voided).`)) return;
     setBusy(true);
     try {
@@ -7053,21 +7053,21 @@ function CreditNoteForm({ ctx, id, clientId: presetClientId }) {
   const th = { fontFamily: "var(--font-mono)", fontSize: 10, letterSpacing: ".04em", textTransform: "uppercase", color: "var(--text-2)", fontWeight: 600, padding: "8px 6px", textAlign: "left", borderBottom: "1px solid var(--border)", whiteSpace: "nowrap" };
   const td = { padding: "5px 6px", borderBottom: "1px solid var(--border)", verticalAlign: "top" };
   return (
-    <Modal wide title={existing ? `Edit credit note ${cnNo}` : `New credit note ${cnNo}`} sub="Corrects an invoice raised in URA IFRIS — the original invoice is not changed" onClose={() => setModal(null)}
+    <Modal wide title={existing ? `Edit credit note ${cnNo}` : `New credit note ${cnNo}`} sub="Corrects an invoice raised in URA EFRIS — the original invoice is not changed" onClose={() => setModal(null)}
       footer={<><Btn onClick={() => setModal(null)}>Cancel</Btn><Btn disabled={busy} onClick={() => save(false)}>Save draft</Btn><Btn variant="primary" disabled={busy} onClick={() => save(true)}><Check size={15} />{busy ? "Saving…" : "Save & issue"}</Btn></>}>
       <div style={{ display: "flex", flexDirection: "column", gap: 14 }}>
         <div style={formGrid}>
           <Field label="Credit note no." required hint={existing ? "Assigned by the system" : "Assigned by the system on save — the lowest free number"}><Input value={cnNo} readOnly disabled className="mono" style={{ fontWeight: 700 }} /></Field>
           <Field label="Issue date" required><Input type="date" value={f.date} onChange={set("date")} /></Field>
           <Field label="Buyer (client)" required><Select value={f.clientId} onChange={(e) => pickClient(e.target.value)} options={[{ value: "", label: "— select client —" }, ...clients.filter((c) => c.status !== "Inactive" || c.id === f.clientId).sort((a, b) => a.name.localeCompare(b.name)).map((c) => ({ value: c.id, label: c.name }))]} /></Field>
-          <Field label="Buyer TIN" hint="From the client record — as on the IFRIS invoice"><Input value={f.buyerTin} onChange={set("buyerTin")} className="mono" /></Field>
+          <Field label="Buyer TIN" hint="From the client record — as on the EFRIS invoice"><Input value={f.buyerTin} onChange={set("buyerTin")} className="mono" /></Field>
           <Field label="Currency"><Select value={f.currency} onChange={set("currency")} options={PO_CURRENCIES.map((c) => ({ value: c, label: `${c} — ${QUOTE_CURRENCY_WORDS[c] || c}` }))} /></Field>
         </div>
         <Card style={{ padding: 0 }}>
-          <CardHead title="IFRIS invoices being credited" sub="One line per invoice. Refund = invoiced amount − approved (correct) value." right={<Btn size="sm" variant="primary" onClick={() => setF((s) => ({ ...s, lines: [...s.lines, normalizeCreditNoteLine({})] }))}><Plus size={14} />Add invoice</Btn>} />
+          <CardHead title="EFRIS invoices being credited" sub="One line per invoice. Refund = invoiced amount − approved (correct) value." right={<Btn size="sm" variant="primary" onClick={() => setF((s) => ({ ...s, lines: [...s.lines, normalizeCreditNoteLine({})] }))}><Plus size={14} />Add invoice</Btn>} />
           <div style={{ overflowX: "auto" }}>
             <table style={{ width: "100%", borderCollapse: "collapse", minWidth: 980 }}>
-              <thead><tr><th style={{ ...th, width: 28 }}>No</th><th style={{ ...th, width: 140 }}>Invoice date</th><th style={{ ...th, width: 150 }}>FDN (IFRIS no.)</th><th style={{ ...th, width: 110 }}>GLA ref</th><th style={th}>Credit note remarks</th><th style={{ ...th, width: 130 }}>Invoiced</th><th style={{ ...th, width: 130 }}>Approved value</th><th style={{ ...th, textAlign: "right", width: 110 }}>Refund</th><th style={{ ...th, width: 30 }} /></tr></thead>
+              <thead><tr><th style={{ ...th, width: 28 }}>No</th><th style={{ ...th, width: 140 }}>Invoice date</th><th style={{ ...th, width: 150 }}>FDN (EFRIS no.)</th><th style={{ ...th, width: 110 }}>GLA ref</th><th style={th}>Credit note remarks</th><th style={{ ...th, width: 130 }}>Invoiced</th><th style={{ ...th, width: 130 }}>Approved value</th><th style={{ ...th, textAlign: "right", width: 110 }}>Refund</th><th style={{ ...th, width: 30 }} /></tr></thead>
               <tbody>
                 {t.lines.map((l, i) => (
                   <tr key={i}>
@@ -7138,7 +7138,7 @@ function CreditNotePreview({ ctx, cn: raw }) {
       </div>
       <div style={{ marginTop: 12, fontSize: 12.5, fontStyle: "italic", color: "var(--brand)", fontWeight: 600 }}>{poAmountWords(t.refund)} {QUOTE_CURRENCY_WORDS[c.currency] || c.currency} only</div>
       {c.notes && <div style={{ marginTop: 8, fontSize: 12.5, color: "var(--text-2)" }}><b>Notes:</b> {c.notes}</div>}
-      <div style={{ marginTop: 8, fontSize: 11.5, color: "var(--muted)" }}>This credit note offsets the IFRIS invoice(s) listed; the original invoices are not altered.</div>
+      <div style={{ marginTop: 8, fontSize: 11.5, color: "var(--muted)" }}>This credit note offsets the EFRIS invoice(s) listed; the original invoices are not altered.</div>
     </Modal>
   );
 }
