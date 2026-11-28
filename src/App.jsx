@@ -14,7 +14,7 @@ import {
   Home,
 } from "lucide-react";
 import { downloadReportPdf, downloadDocumentPdf, downloadRequisitionVoucherPdf, downloadPurchaseOrderPdf, downloadQuotationPdf, downloadCreditNotePdf, downloadServiceCertificatePdf, downloadRentReceiptPdf, downloadTenantStatementPdf, downloadRentRollPdf } from "./reportLazy.js";
-import { COMPANY, SIGNATORIES, PAYROLL_SIGNATORIES, ALL_SIGNATORIES, setReportCompany, setReportSignatories, signatureFor, isSigImage, samePerson } from "./reportConstants.js";
+import { COMPANY, SIGNATORIES, PAYROLL_SIGNATORIES, ALL_SIGNATORIES, setReportCompany, setReportSignatories, signatureFor, isSigImage, samePerson, sigContactLines } from "./reportConstants.js";
 import { downloadBankReportXlsx, downloadScheduleXlsx } from "./bankXlsxLazy.js";
 import { GLA_LOGOTYPE, GLA_MARK, GLA_MARK_BG } from "./header.js";
 import {
@@ -54,7 +54,8 @@ const ugxShort = (n) => {
 const signatoryCsvLines = (list = SIGNATORIES) => ["", '"Approved Signatory"', "",
   list.map((s) => `"${s.name}"`).join(","),
   ...(list.some((s) => s.title) ? [list.map((s) => `"${s.title || ""}"`).join(",")] : []),
-  list.map((s) => `"${s.contact}"`).join(",")];
+  ...(list.some((s) => s.contact) ? [list.map((s) => `"${sigContactLines({ contact: s.contact })[0] || ""}"`).join(",")] : []),
+  ...(list.some((s) => s.email) ? [list.map((s) => `"${s.email ? `Email: ${s.email}` : ""}"`).join(",")] : [])];
 const fullName = (e) => (e ? `${e.firstName} ${e.lastName}` : "—");
 const initials = (e) => ((e?.firstName || " ")[0] + (e?.lastName || " ")[0]).toUpperCase();
 const fmtDate = (s) => {
@@ -5986,7 +5987,7 @@ function SupplierPaymentAdvice({ ctx, run, row }) {
         ${row2("18% VAT (incl.)", row.applyVat ? fmtN(row.vat) : "n/a", "#555")}
         <tr class="net"><td style="padding-top:9px">NET PAID</td><td style="padding-top:9px;text-align:right;font-family:'Courier New',monospace;color:#1b7a43">UGX ${fmtN(row.net)}</td></tr>
       </table></div>
-      <div class="sig">${(PAYROLL_SIGNATORIES || []).map((s) => `<div>${isSigImage(s.signature) ? `<img src="${s.signature}" alt="">` : ""}<b>${s.name}</b>${s.title ? `<br><span style="font-size:11px;font-weight:700;color:#5a3a2a">${s.title}</span>` : ""}<br>${s.contact || ""}</div>`).join("") || "<div>Approved Signatory</div>"}</div>
+      <div class="sig">${(PAYROLL_SIGNATORIES || []).map((s) => `<div>${isSigImage(s.signature) ? `<img src="${s.signature}" alt="">` : ""}<b>${s.name}</b>${s.title ? `<br><span style="font-size:11px;font-weight:700;color:#5a3a2a">${s.title}</span>` : ""}${sigContactLines(s).map((l) => `<br><span style="font-size:11px">${l}</span>`).join("")}</div>`).join("") || "<div>Approved Signatory</div>"}</div>
       </body></html>`);
     w.document.close(); w.focus();
   };
@@ -6512,8 +6513,8 @@ function PurchaseOrderPreview({ ctx, po: raw }) {
   const signBlocks = !approved
     ? [{ title: "Prepared by", name: po.issuedBy, meta: reqDate(po.date), sig: signatureFor(po.issuedBy) }, { title: "Approved signatory", name: approver.name, meta: po.status === "rejected" ? "Rejected by HR & Admin" : "Pending HR & Admin approval", sig: null }]
     : selfApproved
-    ? [{ title: "Prepared & approved by", name: approver.name, meta: [approver.title, approver.contact, reqDate(po.date)].filter(Boolean).join(" · "), sig: approverSig }]
-    : [{ title: "Prepared by", name: po.issuedBy, meta: reqDate(po.date), sig: signatureFor(po.issuedBy) }, { title: "Approved signatory", name: approver.name, meta: [approver.title, approver.contact].filter(Boolean).join(" · "), sig: approverSig }];
+    ? [{ title: "Prepared & approved by", name: approver.name, meta: [approver.title, ...sigContactLines(approver), reqDate(po.date)].filter(Boolean).join(" · "), sig: approverSig }]
+    : [{ title: "Prepared by", name: po.issuedBy, meta: reqDate(po.date), sig: signatureFor(po.issuedBy) }, { title: "Approved signatory", name: approver.name, meta: [approver.title, ...sigContactLines(approver)].filter(Boolean).join(" · "), sig: approverSig }];
 
   const ink = "var(--text)", body = "var(--text-2)", line = "1px solid var(--border)";
   const kv = (k, v) => (
@@ -7677,7 +7678,7 @@ function QuotationPreview({ ctx, q: raw }) {
             <div style={{ fontWeight: 700, fontStyle: "italic", fontSize: 12.5, color: ink, marginBottom: 6 }}>Approved Signatory</div>
             <div style={{ fontSize: 12.5, color: ink, fontWeight: 600 }}>{sig.name || "—"}</div>
             {sig.title && <div style={{ fontSize: 11.5, color: "var(--brand)", fontWeight: 600 }}>{sig.title}</div>}
-            {sig.contact && <div style={{ fontSize: 11.5, color: body }}>{sig.contact}</div>}
+            {sigContactLines(sig).map((l) => <div key={l} style={{ fontSize: 11.5, color: body }}>{l}</div>)}
           </div>
           {sigImg && !quoteIsDraft(q) && <img src={sigImg} alt={`Signature of ${sig.name}`} style={{ height: 70 }} />}
           {quoteIsDraft(q) && <span style={{ fontSize: 11.5, color: "var(--muted)", fontStyle: "italic" }}>{q.status === "pending_approval" ? "Draft — awaiting HR & Admin approval; signature added once approved" : approver ? "Draft — signature added once you approve it" : "Draft — signature added once HR & Admin approve it"}</span>}
@@ -10875,7 +10876,7 @@ function SettingsGeneral({ ctx, readOnly }) {
   const [p, setP] = useState({ ...s.payroll });
   const [sigs, setSigs] = useState(() => {
     const d = (Array.isArray(s.signatories) && s.signatories.length) ? s.signatories : ALL_SIGNATORIES;
-    return [0, 1, 2].map((i) => ({ name: (d[i] && d[i].name) || "", title: (d[i] && d[i].title) || "", contact: (d[i] && d[i].contact) || "", scope: (d[i] && d[i].scope === "payroll") ? "payroll" : "all", signature: (d[i] && isSigImage(d[i].signature) && d[i].signature) || "" }));
+    return [0, 1, 2].map((i) => ({ name: (d[i] && d[i].name) || "", title: (d[i] && d[i].title) || "", contact: (d[i] && d[i].contact) || "", email: (d[i] && d[i].email) || "", scope: (d[i] && d[i].scope === "payroll") ? "payroll" : "all", signature: (d[i] && isSigImage(d[i].signature) && d[i].signature) || "" }));
   });
   const [saved, setSaved] = useState(false);
   const setCo = (k) => (e) => { setC({ ...c, [k]: e.target.value }); setSaved(false); };
@@ -10895,7 +10896,7 @@ function SettingsGeneral({ ctx, readOnly }) {
   const clearSigImage = (i) => () => { setSigs(sigs.map((x, j) => (j === i ? { ...x, signature: "" } : x))); setSaved(false); };
   const save = async () => {
     const payroll = { ...p, nssfEmp: Number(p.nssfEmp) || 0, nssfEr: Number(p.nssfEr) || 0, wht: Number(p.wht) || 0, vat: Number(p.vat) || 0, payDay: Number(p.payDay) || 1 };
-    const signatories = sigs.filter((x) => (x.name || "").trim()).map((x) => ({ name: x.name.trim(), title: (x.title || "").trim(), contact: (x.contact || "").trim(), scope: x.scope === "payroll" ? "payroll" : "all", signature: isSigImage(x.signature) ? x.signature : "" }));
+    const signatories = sigs.filter((x) => (x.name || "").trim()).map((x) => ({ name: x.name.trim(), title: (x.title || "").trim(), contact: (x.contact || "").trim(), email: (x.email || "").trim(), scope: x.scope === "payroll" ? "payroll" : "all", signature: isSigImage(x.signature) ? x.signature : "" }));
     await settingsApi.update({ company: c, payroll, signatories });
     setReportCompany(c);
     setReportSignatories(signatories);
@@ -10936,7 +10937,8 @@ function SettingsGeneral({ ctx, readOnly }) {
             <div key={i} style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(180px, 1fr))", gap: 12 }}>
               <Field label={`Signatory ${i + 1} — name`}><Input value={sg.name} onChange={setSig(i, "name")} disabled={readOnly} placeholder={i === 0 ? "e.g. Abu-Baker Nsubuga" : "Optional"} /></Field>
               <Field label="Title"><Input value={sg.title} onChange={setSig(i, "title")} disabled={readOnly} placeholder="e.g. Director, Engineering" /></Field>
-              <Field label="Contact / phone"><Input value={sg.contact} onChange={setSig(i, "contact")} disabled={readOnly} placeholder="e.g. 256772413777" /></Field>
+              <Field label="Mobile" hint="Printed as “Mobile: …” under the signature"><Input value={sg.contact} onChange={setSig(i, "contact")} disabled={readOnly} placeholder="e.g. +256772413777" /></Field>
+              <Field label="Email" hint="Printed as “Email: …” under the signature"><Input type="email" value={sg.email || ""} onChange={setSig(i, "email")} disabled={readOnly} placeholder="e.g. name@glassociates.co.ug" /></Field>
               <Field label="Signs on"><Select value={sg.scope} onChange={setSig(i, "scope")} disabled={readOnly} options={[{ value: "all", label: "All documents" }, { value: "payroll", label: "Payroll payments only" }]} /></Field>
               <div style={{ gridColumn: "1 / -1", display: "flex", alignItems: "center", gap: 14, flexWrap: "wrap", padding: "10px 12px", border: "1px dashed var(--border)", borderRadius: 10 }}>
                 <div style={{ width: 150, height: 70, display: "grid", placeItems: "center", background: "#fff", borderRadius: 8, border: "1px solid var(--border)" }}>

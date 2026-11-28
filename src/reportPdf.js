@@ -17,7 +17,7 @@ import qrcode from "qrcode-generator";
 import { GLA_HEADER, GLA_HEADER_RATIO } from "./header.js";
 // Letterhead text + signatories live in a tiny dependency-free module so the
 // app can import them without loading jsPDF. Re-exported here for compatibility.
-import { COMPANY, setReportCompany, SIGNATORIES, setReportSignatories, signatureFor, isSigImage, samePerson } from "./reportConstants.js";
+import { COMPANY, setReportCompany, SIGNATORIES, setReportSignatories, signatureFor, isSigImage, samePerson, sigContactLines, signatoryFor } from "./reportConstants.js";
 import { quoteTotals, quoteRef } from "./data.js";
 export { COMPANY, setReportCompany, SIGNATORIES, setReportSignatories };
 
@@ -173,13 +173,13 @@ function drawSignatories(doc, startY, signatories) {
       doc.setTextColor(...BRAND);
       doc.text(String(s.title), cx, yy, { align: "center" });
     }
-    if (s.contact) {
-      yy += 12;
+    sigContactLines(s.pending ? null : (s.contact || s.email ? s : signatoryFor(s.name))).forEach((line) => {
+      yy += 11;
       doc.setFont("helvetica", "normal");
-      doc.setFontSize(9);
+      doc.setFontSize(8.5);
       doc.setTextColor(...BODY);
-      doc.text(String(s.contact), cx, yy, { align: "center" });
-    }
+      doc.text(line, cx, yy, { align: "center" });
+    });
     if (s.signedMeta) {
       yy += 11;
       doc.setFont("helvetica", "normal");
@@ -188,7 +188,7 @@ function drawSignatories(doc, startY, signatories) {
       doc.text(String(s.signedMeta), cx, yy, { align: "center" });
     }
   });
-  return lineY + 60;
+  return lineY + 82;
 }
 
 /* -------------------------------- footer --------------------------------- */
@@ -259,7 +259,7 @@ export function downloadReportPdf({ filename, eyebrow = "Report", title, subtitl
   if (signatories && signatories.length) {
     const pageH = doc.internal.pageSize.getHeight();
     let sy = y + 46;
-    if (sy + 100 > pageH - 40) { doc.addPage(); guard(doc, doc.getNumberOfPages()); sy = drawLetterhead(doc) + 20; }
+    if (sy + 125 > pageH - 40) { doc.addPage(); guard(doc, doc.getNumberOfPages()); sy = drawLetterhead(doc) + 20; }
     drawSignatories(doc, sy, signatories);
   }
   drawFooters(doc);
@@ -342,6 +342,7 @@ function drawVoucherSignRow(doc, startY, cols) {
   const pageW = doc.internal.pageSize.getWidth();
   const lineY = startY + 34;
   const colW = (pageW - MARGIN * 2) / cols.length;
+  let extra = 0;
   cols.forEach((s, i) => {
     const cx = MARGIN + colW * i + colW / 2;
     const img = sigImageOf(s);
@@ -359,8 +360,11 @@ function drawVoucherSignRow(doc, startY, cols) {
     let yy = lineY + 13;
     if (s.name) { yy += 12; doc.setFont("helvetica", "bold"); doc.setFontSize(9.5); doc.setTextColor(...INK); doc.text(String(s.name), cx, yy, { align: "center" }); }
     if (s.meta) { yy += 11; doc.setFont("helvetica", "normal"); doc.setFontSize(7.5); doc.setTextColor(...MUTED); doc.text(String(s.meta), cx, yy, { align: "center" }); }
+    // A signed approval by a configured signatory carries their Mobile / Email.
+    if (!s.noSig && !s.pending) sigContactLines(signatoryFor(s.name)).forEach((line) => { yy += 10; doc.setFont("helvetica", "normal"); doc.setFontSize(7.5); doc.setTextColor(...BODY); doc.text(line, cx, yy, { align: "center" }); });
+    extra = Math.max(extra, yy - (lineY + 13));
   });
-  return lineY + 52;
+  return lineY + Math.max(52, extra + 26);
 }
 
 // Draw a QR code as crisp vector squares (no raster image).
@@ -606,12 +610,12 @@ export function downloadQuotationPdf(q) {
   doc.setFont("helvetica", "bolditalic"); doc.setFontSize(10); doc.setTextColor(...INK);
   doc.text("Approved Signatory", MARGIN, sy);
   const img = draft ? null : sigImageOf(sig);
-  if (img) drawSigImage(doc, img, MARGIN + 230, sy + 62, 150, 66);
+  if (img) drawSigImage(doc, img, MARGIN + 290, sy + 62, 150, 66);
   doc.setFont("helvetica", "bold"); doc.setFontSize(10); doc.setTextColor(...INK);
   doc.text(String(sig.name || ""), MARGIN, sy + 22);
   let ly = sy + 22;
   if (sig.title) { ly += 13; doc.setFont("helvetica", "bold"); doc.setFontSize(8.8); doc.setTextColor(...BRAND); doc.text(String(sig.title), MARGIN, ly); }
-  if (sig.contact) { ly += 13; doc.setFont("helvetica", "normal"); doc.setFontSize(9); doc.setTextColor(...BODY); doc.text(String(sig.contact), MARGIN, ly); }
+  sigContactLines(sig).forEach((line) => { ly += 12; doc.setFont("helvetica", "normal"); doc.setFontSize(9); doc.setTextColor(...BODY); doc.text(line, MARGIN, ly); });
   if (draft) { ly += 14; doc.setFont("helvetica", "italic"); doc.setFontSize(8); doc.setTextColor(...MUTED); doc.text(q.status === "pending_approval" ? "Draft — awaiting HR & Admin approval" : "Draft — not yet issued", MARGIN, ly); }
 
   drawFooters(doc);
@@ -697,6 +701,7 @@ export function downloadServiceCertificatePdf(e) {
   doc.text(String(sig.name || ""), MARGIN, sy + 22);
   let ly = sy + 22;
   if (sig.title) { ly += 13; doc.setFont("helvetica", "bold"); doc.setFontSize(8.8); doc.setTextColor(...BRAND); doc.text(String(sig.title), MARGIN, ly); }
+  sigContactLines(sig).forEach((line) => { ly += 12; doc.setFont("helvetica", "normal"); doc.setFontSize(9); doc.setTextColor(...BODY); doc.text(line, MARGIN, ly); });
   ly += 13; doc.setFont("helvetica", "normal"); doc.setFontSize(9); doc.setTextColor(...BODY); doc.text(`Date: ${longDate(new Date().toISOString().slice(0, 10))}`, MARGIN, ly);
 
   drawFooters(doc);
@@ -776,11 +781,12 @@ export function downloadCreditNotePdf(cn) {
   doc.setFont("helvetica", "normal"); doc.setFontSize(10.5);
   doc.text(String(sig.name || ""), MARGIN, sy + 22);
   if (sig.title) { doc.setFont("helvetica", "bold"); doc.setFontSize(8.8); doc.setTextColor(...BRAND); doc.text(String(sig.title), MARGIN, sy + 35); }
-  if (sig.contact) { doc.setFont("helvetica", "normal"); doc.setFontSize(9.5); doc.setTextColor(...BODY); doc.text(String(sig.contact), MARGIN, sy + 49); }
+  sigContactLines(sig).forEach((line, i) => { doc.setFont("helvetica", "normal"); doc.setFontSize(9.5); doc.setTextColor(...BODY); doc.text(line, MARGIN, sy + 49 + i * 13); });
   const img = notIssued ? null : sigImageOf(sig);
   if (img) drawSigImage(doc, img, MARGIN + 250, sy + 54, 150, 64);
-  if (cn.status === "issued" && cn.issuedBy) { doc.setFont("helvetica", "italic"); doc.setFontSize(8); doc.setTextColor(...MUTED); doc.text(`Issued ${voDate(cn.issuedBy.at)} by ${cn.issuedBy.name}`, MARGIN, sy + 63); }
-  if (cn.status === "void" && cn.voided) { doc.setFont("helvetica", "bold"); doc.setFontSize(9); doc.setTextColor(190, 40, 30); doc.text(`VOID — ${cn.voided.reason || ""} (${voDate(cn.voided.at)}, ${cn.voided.name})`, MARGIN, sy + 63); }
+  const sy2 = sy + 49 + sigContactLines(sig).length * 13;
+  if (cn.status === "issued" && cn.issuedBy) { doc.setFont("helvetica", "italic"); doc.setFontSize(8); doc.setTextColor(...MUTED); doc.text(`Issued ${voDate(cn.issuedBy.at)} by ${cn.issuedBy.name}`, MARGIN, sy2 + 4); }
+  if (cn.status === "void" && cn.voided) { doc.setFont("helvetica", "bold"); doc.setFontSize(9); doc.setTextColor(190, 40, 30); doc.text(`VOID — ${cn.voided.reason || ""} (${voDate(cn.voided.at)}, ${cn.voided.name})`, MARGIN, sy2 + 4); }
 
   drawFooters(doc);
   if (notIssued) {
@@ -925,10 +931,10 @@ export function downloadPurchaseOrderPdf(po, opts = {}) {
       { title: "Approved signatory", name: approver.name || "", noSig: true, meta: po.status === "rejected" ? "Rejected by HR & Admin" : "Pending HR & Admin approval" },
     ]);
   } else drawVoucherSignRow(doc, sy, selfApproved ? [
-    { title: "Prepared & approved by", name: approver.name, signature: approver.signature || null, meta: [approver.title, approver.contact, voDate(po.date)].filter(Boolean).join(" · ") },
+    { title: "Prepared & approved by", name: approver.name, signature: approver.signature || null, meta: [approver.title, voDate(po.date)].filter(Boolean).join(" · ") },
   ] : [
     { title: "Prepared by", name: po.issuedBy || "", meta: voDate(po.date) },
-    { title: "Approved signatory", name: approver.name || "", signature: approver.signature || null, meta: [approver.title, approver.contact].filter(Boolean).join(" · ") },
+    { title: "Approved signatory", name: approver.name || "", signature: approver.signature || null, meta: approver.title || "" },
   ]);
 
   drawFooters(doc);

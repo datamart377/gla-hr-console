@@ -40,7 +40,7 @@ export function setReportCompany(c) {
 //   SIGNATORIES          — general documents (statements, POs, reports)
 //   PAYROLL_SIGNATORIES  — payroll payments (everyone, in Settings order)
 const DEFAULT_SIGNATORIES = [
-  { name: "Abu-Baker Nsubuga", title: "Director, Engineering", contact: "256772413777", scope: "all", signature: DEFAULT_SIGNATURE },
+  { name: "Abu-Baker Nsubuga", title: "Director, Engineering", contact: "+256772413777", email: "abubaker.nsubuga@glassociates.co.ug", scope: "all", signature: DEFAULT_SIGNATURE },
   { name: "Dr. Kimuli Ismail", title: "Managing Director", contact: "256701506063", scope: "payroll", signature: KIMULI_SIGNATURE },
 ];
 export let ALL_SIGNATORIES = DEFAULT_SIGNATORIES;
@@ -53,7 +53,7 @@ export function setReportSignatories(list) {
   if (!Array.isArray(list)) return;
   const clean = list
     .filter((s) => s && String(s.name || "").trim())
-    .map((s) => ({ name: String(s.name || "").trim(), title: String(s.title || "").trim(), contact: String(s.contact || "").trim(), scope: s.scope === "payroll" ? "payroll" : "all", signature: isSigImage(s.signature) ? s.signature : "" }));
+    .map((s) => ({ name: String(s.name || "").trim(), title: String(s.title || "").trim(), contact: String(s.contact || "").trim(), email: String(s.email || "").trim(), scope: s.scope === "payroll" ? "payroll" : "all", signature: isSigImage(s.signature) ? s.signature : "" }));
   if (!clean.length) return;
   ALL_SIGNATORIES = clean;
   const general = clean.filter((s) => s.scope !== "payroll");
@@ -80,4 +80,22 @@ export function signatureFor(name) {
   if (!nameTokens(name).length) return null;
   const s = ALL_SIGNATORIES.find((x) => x && isSigImage(x.signature) && samePerson(x.name, name));
   return s ? s.signature : null;
+}
+
+// A signatory's contact lines as printed under their name on every signed
+// document: "Mobile: +256772413777" and "Email: …".
+export function formatMobile(c) {
+  const v = String(c || "").trim();
+  if (!v) return "";
+  if (/^256\d{9}$/.test(v)) return "+" + v;          // 256772413777 -> +256772413777
+  if (/^0\d{9}$/.test(v)) return "+256" + v.slice(1); // 0772413777   -> +256772413777
+  return v;
+}
+export function sigContactLines(s) {
+  if (!s) return [];
+  return [s.contact ? `Mobile: ${formatMobile(s.contact)}` : "", s.email ? `Email: ${s.email}` : ""].filter(Boolean);
+}
+// The configured signatory record for a person, if they are one.
+export function signatoryFor(name) {
+  return name ? ALL_SIGNATORIES.find((x) => x && samePerson(x.name, name)) || null : null;
 }
