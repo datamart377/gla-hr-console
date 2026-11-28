@@ -626,10 +626,14 @@ export function downloadQuotationPdf(q) {
   doc.setFont("helvetica", "bold"); doc.setFontSize(10); doc.setTextColor(...INK);
   doc.text(String(sig.name || ""), MARGIN, sy + 22);
   const nameRight = MARGIN + doc.getTextWidth(String(sig.name || ""));
-  let ly = sy + 22, emailY = 0;
-  if (sig.title) { ly += 13; doc.setFont("helvetica", "bold"); doc.setFontSize(8.8); doc.setTextColor(...BRAND); doc.text(String(sig.title), MARGIN, ly); }
-  sigContactLines(sig).forEach((line) => { ly += 12; doc.setFont("helvetica", "normal"); doc.setFontSize(9); doc.setTextColor(...BODY); doc.text(line, MARGIN, ly); if (/^Email:/.test(line)) emailY = ly; });
-  if (img) drawSigBesideName(doc, img, nameRight, emailY ? emailY - 9 : ly + 2, 150, 66);
+  let ly = sy + 22, emailY = 0, blockRight = nameRight;
+  if (sig.title) { ly += 13; doc.setFont("helvetica", "bold"); doc.setFontSize(8.8); doc.setTextColor(...BRAND); doc.text(String(sig.title), MARGIN, ly); blockRight = Math.max(blockRight, MARGIN + doc.getTextWidth(String(sig.title))); }
+  sigContactLines(sig).forEach((line) => {
+    ly += 12; doc.setFont("helvetica", "normal"); doc.setFontSize(9); doc.setTextColor(...BODY); doc.text(line, MARGIN, ly);
+    if (/^Email:/.test(line)) emailY = ly; else blockRight = Math.max(blockRight, MARGIN + doc.getTextWidth(line));
+  });
+  // Stamp sits right of the name/title/mobile lines, resting just above the Email line.
+  if (img) drawSigBesideName(doc, img, blockRight, emailY ? emailY - 9 : ly + 2, 150, 66);
   if (draft) { ly += 14; doc.setFont("helvetica", "italic"); doc.setFontSize(8); doc.setTextColor(...MUTED); doc.text(q.status === "pending_approval" ? "Draft — awaiting HR & Admin approval" : "Draft — not yet issued", MARGIN, ly); }
 
   drawFooters(doc);
@@ -824,10 +828,14 @@ export function downloadCreditNotePdf(cn, client = null) {
   doc.setFont("helvetica", "bold"); doc.setFontSize(10); doc.setTextColor(...INK);
   doc.text(String(sig.name || ""), MARGIN, sy + 22);
   const nameRight = MARGIN + doc.getTextWidth(String(sig.name || ""));
-  let ly = sy + 22, emailY = 0;
-  if (sig.title) { ly += 13; doc.setFont("helvetica", "bold"); doc.setFontSize(8.8); doc.setTextColor(...BRAND); doc.text(String(sig.title), MARGIN, ly); }
-  sigContactLines(sig).forEach((line) => { ly += 12; doc.setFont("helvetica", "normal"); doc.setFontSize(9); doc.setTextColor(...BODY); doc.text(line, MARGIN, ly); if (/^Email:/.test(line)) emailY = ly; });
-  if (img) drawSigBesideName(doc, img, nameRight, emailY ? emailY - 9 : ly + 2, 150, 66);
+  let ly = sy + 22, emailY = 0, blockRight = nameRight;
+  if (sig.title) { ly += 13; doc.setFont("helvetica", "bold"); doc.setFontSize(8.8); doc.setTextColor(...BRAND); doc.text(String(sig.title), MARGIN, ly); blockRight = Math.max(blockRight, MARGIN + doc.getTextWidth(String(sig.title))); }
+  sigContactLines(sig).forEach((line) => {
+    ly += 12; doc.setFont("helvetica", "normal"); doc.setFontSize(9); doc.setTextColor(...BODY); doc.text(line, MARGIN, ly);
+    if (/^Email:/.test(line)) emailY = ly; else blockRight = Math.max(blockRight, MARGIN + doc.getTextWidth(line));
+  });
+  // Stamp sits right of the name/title/mobile lines, resting just above the Email line.
+  if (img) drawSigBesideName(doc, img, blockRight, emailY ? emailY - 9 : ly + 2, 150, 66);
   if (!issued) { ly += 14; doc.setFont("helvetica", "italic"); doc.setFontSize(8); doc.setTextColor(...MUTED); doc.text(isVoid ? "Void — not valid" : "Draft — not yet issued", MARGIN, ly); }
 
   drawFooters(doc);

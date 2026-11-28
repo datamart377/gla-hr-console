@@ -14,7 +14,7 @@ import {
   Home,
 } from "lucide-react";
 import { downloadReportPdf, downloadDocumentPdf, downloadRequisitionVoucherPdf, downloadPurchaseOrderPdf, downloadQuotationPdf, downloadCreditNotePdf, downloadServiceCertificatePdf, downloadRentReceiptPdf, downloadTenantStatementPdf, downloadRentRollPdf } from "./reportLazy.js";
-import { COMPANY, SIGNATORIES, PAYROLL_SIGNATORIES, ALL_SIGNATORIES, setReportCompany, setReportSignatories, signatureFor, isSigImage, samePerson, sigContactLines } from "./reportConstants.js";
+import { COMPANY, SIGNATORIES, PAYROLL_SIGNATORIES, ALL_SIGNATORIES, setReportCompany, setReportSignatories, setReportStaffContacts, signatureFor, isSigImage, samePerson, sigContactLines } from "./reportConstants.js";
 import { downloadBankReportXlsx, downloadScheduleXlsx } from "./bankXlsxLazy.js";
 import { GLA_LOGOTYPE, GLA_MARK, GLA_MARK_BG } from "./header.js";
 import {
@@ -54,8 +54,7 @@ const ugxShort = (n) => {
 const signatoryCsvLines = (list = SIGNATORIES) => ["", '"Approved Signatory"', "",
   list.map((s) => `"${s.name}"`).join(","),
   ...(list.some((s) => s.title) ? [list.map((s) => `"${s.title || ""}"`).join(",")] : []),
-  ...(list.some((s) => s.contact) ? [list.map((s) => `"${sigContactLines({ contact: s.contact })[0] || ""}"`).join(",")] : []),
-  ...(list.some((s) => s.email) ? [list.map((s) => `"${s.email ? `Email: ${s.email}` : ""}"`).join(",")] : [])];
+  ...(list.some((s) => sigContactLines(s).length) ? [list.map((s) => `"${sigContactLines(s).join("; ")}"`).join(",")] : [])];
 const fullName = (e) => (e ? `${e.firstName} ${e.lastName}` : "—");
 const initials = (e) => ((e?.firstName || " ")[0] + (e?.lastName || " ")[0]).toUpperCase();
 const fmtDate = (s) => {
@@ -388,6 +387,7 @@ export default function App() {
     ]);
     if (settings && settings.company) setReportCompany(settings.company); // keep report letterhead in sync
     if (settings && settings.signatories) setReportSignatories(settings.signatories); // dynamic approved signatories
+    setReportStaffContacts(employees); // signatories on staff print their employee-record phones & email
     setGeofences(settings && settings.geofences); // use the sites saved in Settings (falls back to defaults)
     setStore({ employees, leave, attendance, appraisals, stockItems, stockMovements, stockClosings, ledgerColumns, payrollRuns, suppliers, supplierSchedule, supplierRuns, advances, bankApprovals, requisitions, purchaseOrders, quotations, clients, creditNotes, settings });
   };
@@ -10957,8 +10957,8 @@ function SettingsGeneral({ ctx, readOnly }) {
             <div key={i} style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(180px, 1fr))", gap: 12 }}>
               <Field label={`Signatory ${i + 1} — name`}><Input value={sg.name} onChange={setSig(i, "name")} disabled={readOnly} placeholder={i === 0 ? "e.g. Abu-Baker Nsubuga" : "Optional"} /></Field>
               <Field label="Title"><Input value={sg.title} onChange={setSig(i, "title")} disabled={readOnly} placeholder="e.g. Director, Engineering" /></Field>
-              <Field label="Mobile" hint="Printed as “Mobile: …” under the signature"><Input value={sg.contact} onChange={setSig(i, "contact")} disabled={readOnly} placeholder="e.g. +256772413777" /></Field>
-              <Field label="Email" hint="Printed as “Email: …” under the signature"><Input type="email" value={sg.email || ""} onChange={setSig(i, "email")} disabled={readOnly} placeholder="e.g. name@glassociates.co.ug" /></Field>
+              <Field label="Mobile" hint="Used only if this person isn't in the Employee register — staff print the phones on their employee record"><Input value={sg.contact} onChange={setSig(i, "contact")} disabled={readOnly} placeholder="e.g. +256772413777" /></Field>
+              <Field label="Email" hint="Used only if this person isn't in the Employee register — staff print the email on their employee record"><Input type="email" value={sg.email || ""} onChange={setSig(i, "email")} disabled={readOnly} placeholder="e.g. name@glassociates.co.ug" /></Field>
               <Field label="Signs on"><Select value={sg.scope} onChange={setSig(i, "scope")} disabled={readOnly} options={[{ value: "all", label: "All documents" }, { value: "payroll", label: "Payroll payments only" }]} /></Field>
               <div style={{ gridColumn: "1 / -1", display: "flex", alignItems: "center", gap: 14, flexWrap: "wrap", padding: "10px 12px", border: "1px dashed var(--border)", borderRadius: 10 }}>
                 <div style={{ width: 150, height: 70, display: "grid", placeItems: "center", background: "#fff", borderRadius: 8, border: "1px solid var(--border)" }}>

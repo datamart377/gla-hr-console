@@ -91,9 +91,28 @@ export function formatMobile(c) {
   if (/^0\d{9}$/.test(v)) return "+256" + v.slice(1); // 0772413777   -> +256772413777
   return v;
 }
+// Staff contact details from the Employee register, so a signatory who is on
+// staff (e.g. Abu-Baker Nsubuga) always prints the phones and email on their
+// employee record. Synced by the app whenever employees load.
+let STAFF_CONTACTS = [];
+export function setReportStaffContacts(employees) {
+  if (!Array.isArray(employees)) return;
+  STAFF_CONTACTS = employees
+    .filter((e) => e && String(`${e.firstName || ""}${e.lastName || ""}`).trim())
+    .map((e) => ({ name: `${e.firstName || ""} ${e.lastName || ""}`.trim(), phone: String(e.phone || "").trim(), phone2: String(e.phone2 || "").trim(), email: String(e.email || "").trim(), active: !e.exitDate && !/terminat|exit|former/i.test(String(e.status || "")) }));
+}
+function staffContactFor(name) {
+  if (!nameTokens(name).length) return null;
+  const hits = STAFF_CONTACTS.filter((e) => samePerson(e.name, name));
+  return hits.find((e) => e.active) || hits[0] || null;
+}
 export function sigContactLines(s) {
   if (!s) return [];
-  return [s.contact ? `Mobile: ${formatMobile(s.contact)}` : "", s.email ? `Email: ${s.email}` : ""].filter(Boolean);
+  const e = staffContactFor(s.name);
+  const phones = (e ? [e.phone || s.contact, e.phone2] : [s.contact]).map(formatMobile).filter(Boolean);
+  const uniq = phones.filter((p, i) => phones.findIndex((q) => q.replace(/\s/g, "") === p.replace(/\s/g, "")) === i);
+  const email = (e && e.email) || s.email;
+  return [...uniq.map((p) => `Mobile: ${p}`), email ? `Email: ${email}` : ""].filter(Boolean);
 }
 // The configured signatory record for a person, if they are one.
 export function signatoryFor(name) {
