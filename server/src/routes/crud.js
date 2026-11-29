@@ -15,6 +15,7 @@ import { Router } from "express";
 import { query } from "../db.js";
 import { requireAuth } from "../middleware/auth.js";
 import { audit, onRecordDeleted } from "../security/ids.js";
+import { roleById as defaultRoleById } from "../data.js";
 
 const rowToRecord = (r) => ({ ...r.doc, id: r.id });
 
@@ -59,7 +60,9 @@ export async function liveRole(roleId) {
       rolesCache = { at: now, roles: Array.isArray(r) ? r : [] };
     } catch { rolesCache = { at: now, roles: rolesCache.roles || [] }; }
   }
-  return rolesCache.roles.find((x) => x && x.id === roleId) || null;
+  // Until roles are saved in Settings, apply the built-in defaults (the same ones
+  // the app shows) rather than allowing everything.
+  return rolesCache.roles.find((x) => x && x.id === roleId) || defaultRoleById(roleId) || null;
 }
 export const permits = (role, gate) => !role || !gate || ((role[gate[0]] || {})[gate[1]] !== false);
 // Without these, a management user reads the collection like staff would.
