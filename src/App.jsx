@@ -1791,7 +1791,7 @@ function Login({ employees, live, authenticate, notice }) {
   const sendReset = async () => {
     if (busy) return;
     clearMsgs();
-    if (!email.trim()) { setErr("Enter your work email first."); return; }
+    if (!email.trim()) { setErr("Enter your company email first."); return; }
     setBusy(true);
     try { const r = await authApi.forgotPassword(email.trim()); setInfo((r && r.message) || "If that email has an account, a reset link is on its way. Check your inbox (and spam)."); }
     catch (e) { setErr(e.message || "Could not send the reset link. Please try again."); }
@@ -1859,7 +1859,7 @@ function Login({ employees, live, authenticate, notice }) {
             <div style={{ height: 1, background: "linear-gradient(90deg, transparent, var(--border), transparent)", margin: "16px 0 20px" }} />
             <h2 style={{ fontSize: 19, fontWeight: 800, color: "#241510" }}>{mode === "forgot" ? "Reset your password" : mode === "reset" ? "Choose a new password" : "Sign in to your portal"}</h2>
             <div style={{ color: "var(--text-2)", fontSize: 12.5, marginTop: 4, marginBottom: 18 }}>
-              {mode === "forgot" ? "Enter your work email and we'll send you a link to set a new password."
+              {mode === "forgot" ? "Enter your company email and we'll send you a link to set a new password."
                 : mode === "reset" ? "Set a new password for your account. Minimum 8 characters."
                 : "Your view is set automatically by your role — management get the console, staff get self-service."}
             </div>
@@ -1867,7 +1867,7 @@ function Login({ employees, live, authenticate, notice }) {
             {mode === "signin" && (
               <div style={{ display: "flex", flexDirection: "column", gap: 13 }}>
                 {notice && <div style={{ fontSize: 12, color: "var(--warning)", background: "var(--warning-dim)", padding: "8px 11px", borderRadius: 8 }}>{notice}</div>}
-                <Field label="Work email"><Input type="email" value={email} onChange={(e) => { setEmail(e.target.value); clearMsgs(); }} placeholder="name@glassociates.co.ug" onKeyDown={(e) => e.key === "Enter" && submit(email, pw)} /></Field>
+                <Field label="Company email"><Input type="email" value={email} onChange={(e) => { setEmail(e.target.value); clearMsgs(); }} placeholder="name@glassociates.co.ug" onKeyDown={(e) => e.key === "Enter" && submit(email, pw)} /></Field>
                 <Field label="Password"><div style={{ position: "relative" }}>
                   <Input type={showPw ? "text" : "password"} value={pw} onChange={(e) => setPw(e.target.value)} placeholder="&bull;&bull;&bull;&bull;&bull;&bull;&bull;&bull;" onKeyDown={(e) => e.key === "Enter" && submit(email, pw)} style={{ paddingRight: 40 }} />
                   <button type="button" onClick={() => setShowPw((v) => !v)} aria-label={showPw ? "Hide password" : "Show password"} title={showPw ? "Hide password" : "Show password"} style={{ position: "absolute", right: 6, top: "50%", transform: "translateY(-50%)", display: "flex", alignItems: "center", justifyContent: "center", width: 30, height: 30, padding: 0, border: "none", background: "none", color: "var(--text-2)", cursor: "pointer" }}>
@@ -1887,7 +1887,7 @@ function Login({ employees, live, authenticate, notice }) {
 
             {mode === "forgot" && (
               <div style={{ display: "flex", flexDirection: "column", gap: 13 }}>
-                <Field label="Work email"><Input type="email" value={email} onChange={(e) => { setEmail(e.target.value); clearMsgs(); }} placeholder="name@glassociates.co.ug" onKeyDown={(e) => e.key === "Enter" && sendReset()} /></Field>
+                <Field label="Company email"><Input type="email" value={email} onChange={(e) => { setEmail(e.target.value); clearMsgs(); }} placeholder="name@glassociates.co.ug" onKeyDown={(e) => e.key === "Enter" && sendReset()} /></Field>
                 {err && <div style={{ fontSize: 12, color: "var(--danger)", background: "var(--danger-dim)", padding: "8px 11px", borderRadius: 8 }}>{err}</div>}
                 {info && <div style={{ fontSize: 12, color: "var(--success)", background: "var(--success-dim, #e9f7ef)", padding: "8px 11px", borderRadius: 8 }}>{info}</div>}
                 <Btn variant="primary" disabled={busy} onClick={sendReset} style={{ justifyContent: "center", padding: "13px", background: "linear-gradient(135deg, #c06a3c 0%, #a4542c 100%)", borderColor: "#a4542c", color: "#fff", fontWeight: 700, boxShadow: "0 12px 26px -8px rgba(176,92,50,.6)" }}><Mail size={16} />{busy ? "Sending…" : "Send reset link"}</Btn>
@@ -4167,7 +4167,7 @@ function StaffImport({ ctx }) {
         </div>
       ) : !rows ? (
         <div style={{ display: "flex", flexDirection: "column", gap: 12 }}>
-          <Banner Icon={UserPlus}>Paste a list of work emails (one per line, or any text containing them), or upload a CSV/Excel file. Names are derived from each email — you can fix them before importing. Shared mailboxes (operations@, info@…) and duplicates are skipped automatically.</Banner>
+          <Banner Icon={UserPlus}>Paste a list of company emails (one per line, or any text containing them), or upload a CSV/Excel file. Names are derived from each email — you can fix them before importing. Shared mailboxes (operations@, info@…) and duplicates are skipped automatically.</Banner>
           <Field label="Paste emails"><textarea value={text} onChange={(e) => setText(e.target.value)} rows={7} style={{ ...controlStyle, minHeight: 130, resize: "vertical", fontFamily: "var(--font-mono)", fontSize: 12.5 }} placeholder={"abubaker.nsubuga@glassociates.co.ug\nbashir.kalyango@glassociates.co.ug\n…"} /></Field>
           <div style={{ fontSize: 12.5, color: "var(--text-2)" }}>or <label style={{ color: "var(--brand)", cursor: "pointer", fontWeight: 600 }}>upload a CSV / Excel file<input type="file" accept=".csv,.xlsx,.xlsm,.txt" onChange={onFile} style={{ display: "none" }} /></label></div>
         </div>
