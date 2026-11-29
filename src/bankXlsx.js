@@ -6,7 +6,7 @@
    Shared by the live Monthly Salary Ledger and processed payroll runs.
    ------------------------------------------------------------------------- */
 import ExcelJS from "exceljs";
-import { COMPANY, SIGNATORIES, signatureFor, isSigImage } from "./reportConstants.js";
+import { COMPANY, SIGNATORIES, signatureFor, isSigImage, titleEyebrow } from "./reportConstants.js";
 
 // Signature/stamp image for a signer (explicit, else by name; never pending).
 const sigImg = (x) => (!x || x.pending) ? null : (isSigImage(x.signature) ? x.signature : (signatureFor(x.name) || signatureFor(x.signedText)));
@@ -100,7 +100,8 @@ export async function downloadBankReportXlsx({ title = "Staff Bank Payment Sched
   ws.addRow([]);
 
   // Title block — eyebrow, title (left) + ref (right), subtitle (left) + generated (right).
-  bandRow(eyebrow, { font: fnt({ size: 9, bold: true, color: { argb: ORANGE } }) });
+  const label = titleEyebrow(eyebrow, title); // never repeat the title above itself
+  if (label) bandRow(label, { font: fnt({ size: 9, bold: true, color: { argb: ORANGE } }) });
   const tr = ws.addRow([title, "", "", "", refCode(), ""]);
   merge(tr.number, 1, 4); merge(tr.number, 5, 6); tr.height = 22;
   tr.getCell(1).font = fnt({ size: 16, bold: true, color: { argb: INK } });
@@ -248,7 +249,8 @@ export async function downloadScheduleXlsx({ title, eyebrow = "REPORT", subtitle
   try { const imgId = wb.addImage({ base64: GLA_HEADER, extension: "png" }); ws.addImage(imgId, { tl: { col: 0.05, row: 0.1 }, ext: { width: bannerW, height: bannerH } }); } catch (e) {}
 
   ws.addRow([]);
-  band(eyebrow, { font: fnt({ size: 9, bold: true, color: { argb: ORANGE } }) });
+  const label = titleEyebrow(eyebrow, title); // never repeat the title above itself
+  if (label) band(label, { font: fnt({ size: 9, bold: true, color: { argb: ORANGE } }) });
   band(title, { font: fnt({ size: 16, bold: true, color: { argb: INK } }) });
   if (subtitle) band(subtitle, { font: fnt({ size: 10, color: { argb: BODY } }) });
   band(`Ref: ${refCode()}  ·  Generated ${todayLong()}`, { font: fnt({ size: 8.5, color: { argb: MUTED } }) });

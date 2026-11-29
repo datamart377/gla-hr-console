@@ -64,6 +64,15 @@ export function setReportSignatories(list) {
 // A stored signature is an inline image data URL (PNG/JPEG).
 export const isSigImage = (v) => typeof v === "string" && /^data:image\/(png|jpe?g);base64,/i.test(v);
 
+// The small label above a document title, without repeating the title: drop any
+// "·"-separated part the title already says ("Quotation" over "QUOTATION",
+// "Accounts · Credit note" over "CREDIT NOTE" -> "Accounts"). "" when nothing is left.
+export function titleEyebrow(eyebrow, title) {
+  const norm = (v) => String(v || "").toLowerCase().replace(/[^a-z0-9]+/g, " ").trim();
+  const t = norm(title);
+  return String(eyebrow || "").split("·").map((p) => p.trim()).filter((p) => p && !t.includes(norm(p))).join(" · ");
+}
+
 // Same person regardless of case, punctuation, spacing or word order
 // ("Abu-Baker Nsubuga" == "ABUBAKER NSUBUGA" == "Nsubuga Abu Baker").
 const HONORIFICS = new Set(["dr", "mr", "mrs", "ms", "miss", "eng", "engr", "prof", "hon", "sir"]);

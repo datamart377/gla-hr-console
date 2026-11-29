@@ -12,16 +12,21 @@
    Built client-side with jsPDF + jspdf-autotable (no server).
    ------------------------------------------------------------------------- */
 import { jsPDF } from "jspdf";
+import { PDF_FONT, registerPdfFonts } from "./pdfFonts.js";
 import autoTable from "jspdf-autotable";
 import qrcode from "qrcode-generator";
 import { GLA_HEADER, GLA_HEADER_RATIO } from "./header.js";
 // Letterhead text + signatories live in a tiny dependency-free module so the
 // app can import them without loading jsPDF. Re-exported here for compatibility.
-import { COMPANY, setReportCompany, SIGNATORIES, setReportSignatories, signatureFor, isSigImage, samePerson, sigContactLines, signatoryFor } from "./reportConstants.js";
+import { COMPANY, setReportCompany, SIGNATORIES, setReportSignatories, signatureFor, isSigImage, samePerson, sigContactLines, signatoryFor, titleEyebrow } from "./reportConstants.js";
 import { quoteTotals, quoteRef } from "./data.js";
 export { COMPANY, setReportCompany, SIGNATORIES, setReportSignatories };
 
 /* -------------------------------- palette -------------------------------- */
+// Every printable document uses Source Sans 3 (embedded) instead of Helvetica.
+const FONT = PDF_FONT;
+function newDoc(opts) { return registerPdfFonts(new jsPDF(opts)); }
+
 const INK = [16, 24, 33];        // near-black headings
 const BODY = [70, 78, 88];       // grey body text
 const MUTED = [140, 148, 157];   // captions / footer
@@ -75,41 +80,48 @@ function letterheadGuard() {
 /* ------------------------------ title block ------------------------------ */
 function drawTitleBlock(doc, y, { eyebrow, title, subtitle, meta, reference }) {
   const pageW = doc.internal.pageSize.getWidth();
-  if (eyebrow) {
-    doc.setFont("helvetica", "bold");
+  // Small label only when it adds something the title doesn't already say.
+  const label = titleEyebrow(eyebrow, title);
+  if (label) {
+    doc.setFont(FONT, "bold");
     doc.setFontSize(8);
     doc.setTextColor(...ORANGE);
-    doc.text(String(eyebrow).toUpperCase(), MARGIN, y, { charSpace: 1.2 });
-    y += 21;   // breathing space between the eyebrow and the title
+    doc.text(label.toUpperCase(), MARGIN, y, { charSpace: 1.6 });
+    y += 19;   // breathing space between the label and the title
+  } else {
+    y += 4;
   }
-  doc.setFont("helvetica", "bold");
-  doc.setFontSize(16);
+  doc.setFont(FONT, "heavy");
+  doc.setFontSize(17);
   doc.setTextColor(...INK);
-  doc.text(title, MARGIN, y);
+  doc.text(String(title), MARGIN, y, { charSpace: 0.6 });
 
   // Reference + generated date, right-aligned against the title baseline
-  doc.setFont("helvetica", "normal");
-  doc.setFontSize(7.5);
+  doc.setFont(FONT, "normal");
+  doc.setFontSize(8);
   doc.setTextColor(...MUTED);
-  doc.text(reference, pageW - MARGIN, y - 9, { align: "right" });
+  doc.text(reference, pageW - MARGIN, y - 10, { align: "right" });
   doc.text(`Generated ${todayLong()}`, pageW - MARGIN, y, { align: "right" });
 
-  y += 6;
+  // Hairline under the title for a crisp, formal finish.
+  doc.setDrawColor(...RULE); doc.setLineWidth(0.6);
+  doc.line(MARGIN, y + 7, pageW - MARGIN, y + 7);
+  y += 8;
   if (subtitle) {
-    doc.setFont("helvetica", "normal");
-    doc.setFontSize(9.5);
+    doc.setFont(FONT, "normal");
+    doc.setFontSize(10);
     doc.setTextColor(...BODY);
-    doc.text(subtitle, MARGIN, y + 10);
-    y += 14;
+    doc.text(subtitle, MARGIN, y + 12);
+    y += 15;
   }
   if (meta && meta.length) {
-    doc.setFont("helvetica", "normal");
-    doc.setFontSize(8.5);
+    doc.setFont(FONT, "normal");
+    doc.setFontSize(9);
     doc.setTextColor(...BODY);
-    meta.forEach((m, i) => doc.text(m, MARGIN, y + 12 + i * 11));
-    y += 12 + meta.length * 11;
+    meta.forEach((m, i) => doc.text(m, MARGIN, y + 13 + i * 12));
+    y += 13 + meta.length * 12;
   }
-  return y + 10;
+  return y + 12;
 }
 
 /* ------------------------------ signatories ------------------------------ */
@@ -147,7 +159,7 @@ function drawSigBesideName(doc, img, nameRightX, baseY, maxW, maxH) {
 
 function drawSignatories(doc, startY, signatories) {
   const pageW = doc.internal.pageSize.getWidth();
-  doc.setFont("helvetica", "bold");
+  doc.setFont(FONT, "bold");
   doc.setFontSize(10);
   doc.setTextColor(...INK);
   doc.text("Approved Signatory", MARGIN, startY);
@@ -161,12 +173,12 @@ function drawSignatories(doc, startY, signatories) {
     if (img && drawSigImage(doc, img, cx, lineY + 2, colW * 0.62, 56)) {
       /* signed with the image */
     } else if (s.signedText) {
-      doc.setFont("helvetica", "bolditalic");
+      doc.setFont(FONT, "bolditalic");
       doc.setFontSize(15);
       doc.setTextColor(20, 90, 60);
       doc.text(String(s.signedText), cx, lineY - 6, { align: "center" });
     } else if (s.pending) {
-      doc.setFont("helvetica", "italic");
+      doc.setFont(FONT, "italic");
       doc.setFontSize(8.5);
       doc.setTextColor(...MUTED);
       doc.text(String(s.pending), cx, lineY - 6, { align: "center" });
@@ -174,28 +186,28 @@ function drawSignatories(doc, startY, signatories) {
     doc.setDrawColor(...RULE);
     doc.setLineWidth(0.6);
     doc.line(cx - colW * 0.33, lineY, cx + colW * 0.33, lineY);
-    doc.setFont("helvetica", "bold");
+    doc.setFont(FONT, "bold");
     doc.setFontSize(10.5);
     doc.setTextColor(...INK);
     doc.text(s.name, cx, lineY + 15, { align: "center" });
     let yy = lineY + 15;
     if (s.title) {
       yy += 12;
-      doc.setFont("helvetica", "bold");
+      doc.setFont(FONT, "bold");
       doc.setFontSize(8.5);
       doc.setTextColor(...BRAND);
       doc.text(String(s.title), cx, yy, { align: "center" });
     }
     sigContactLines(s.pending ? null : (s.contact || s.email ? s : signatoryFor(s.name))).forEach((line) => {
       yy += 11;
-      doc.setFont("helvetica", "normal");
+      doc.setFont(FONT, "normal");
       doc.setFontSize(8.5);
       doc.setTextColor(...BODY);
       doc.text(line, cx, yy, { align: "center" });
     });
     if (s.signedMeta) {
       yy += 11;
-      doc.setFont("helvetica", "normal");
+      doc.setFont(FONT, "normal");
       doc.setFontSize(7.5);
       doc.setTextColor(...MUTED);
       doc.text(String(s.signedMeta), cx, yy, { align: "center" });
@@ -214,7 +226,7 @@ function drawFooters(doc) {
     doc.setDrawColor(...RULE);
     doc.setLineWidth(0.5);
     doc.line(MARGIN, pageH - 30, pageW - MARGIN, pageH - 30);
-    doc.setFont("helvetica", "normal");
+    doc.setFont(FONT, "normal");
     doc.setFontSize(7.5);
     doc.setTextColor(...MUTED);
     doc.text(`${COMPANY.name} · Confidential`, MARGIN, pageH - 18);
@@ -250,8 +262,8 @@ function runTable(doc, { head, body, startY, guard, columnStyles }) {
     body,
     startY,
     margin: { left: MARGIN, right: MARGIN, top: CONT_TOP, bottom: 42 },
-    styles: { font: "helvetica", fontSize: 8, cellPadding: 4.5, textColor: BODY, lineColor: RULE, lineWidth: 0.5, overflow: "linebreak", valign: "middle" },
-    headStyles: { fillColor: BRAND, textColor: [255, 255, 255], fontStyle: "bold", fontSize: 8, cellPadding: 5 },
+    styles: { font: FONT, fontSize: 8.8, cellPadding: 4.5, textColor: BODY, lineColor: RULE, lineWidth: 0.5, overflow: "linebreak", valign: "middle" },
+    headStyles: { fillColor: BRAND, textColor: [255, 255, 255], fontStyle: "bold", fontSize: 8.6, cellPadding: 5 },
     alternateRowStyles: { fillColor: ZEBRA },
     columnStyles: columnStyles || {},
     didDrawPage: (data) => guard(doc, data.pageNumber),
@@ -261,7 +273,7 @@ function runTable(doc, { head, body, startY, guard, columnStyles }) {
 
 /* --------------------------- single-table report ------------------------- */
 export function downloadReportPdf({ filename, eyebrow = "Report", title, subtitle, head, body, orientation = "portrait", meta = [], signatories = null }) {
-  const doc = new jsPDF({ orientation, unit: "pt", format: "a4" });
+  const doc = newDoc({ orientation, unit: "pt", format: "a4" });
   const guard = letterheadGuard();
   const reference = refCode();
   let y = drawLetterhead(doc);
@@ -282,7 +294,7 @@ export function downloadReportPdf({ filename, eyebrow = "Report", title, subtitl
 /* ------------------------- multi-section document ------------------------ */
 function drawSectionHeading(doc, y, text) {
   const pageW = doc.internal.pageSize.getWidth();
-  doc.setFont("helvetica", "bold");
+  doc.setFont(FONT, "bold");
   doc.setFontSize(10.5);
   doc.setTextColor(...BRAND);
   doc.text(text, MARGIN, y);
@@ -297,7 +309,7 @@ function drawSectionHeading(doc, y, text) {
  *  sections: [{ heading, type:'kv', rows:[[k,v],...] } | { heading, type:'table', head:[...], body:[[...]], empty }]
  */
 export function downloadDocumentPdf({ filename, eyebrow = "Document", title, subtitle, meta = [], sections = [] }) {
-  const doc = new jsPDF({ orientation: "portrait", unit: "pt", format: "a4" });
+  const doc = newDoc({ orientation: "portrait", unit: "pt", format: "a4" });
   const pageW = doc.internal.pageSize.getWidth();
   const pageH = doc.internal.pageSize.getHeight();
   const guard = letterheadGuard();
@@ -362,19 +374,19 @@ function drawVoucherSignRow(doc, startY, cols) {
     if (img && drawSigImage(doc, img, cx, lineY + 1, colW * 0.7, 44)) {
       /* signed with the image */
     } else if (s.signedText) {
-      doc.setFont("helvetica", "bolditalic"); doc.setFontSize(13); doc.setTextColor(20, 90, 60);
+      doc.setFont(FONT, "bolditalic"); doc.setFontSize(13); doc.setTextColor(20, 90, 60);
       doc.text(String(s.signedText), cx, lineY - 5, { align: "center" });
     }
     doc.setDrawColor(...RULE); doc.setLineWidth(0.6);
     const half = Math.min(colW * 0.34, 130);
     doc.line(cx - half, lineY, cx + half, lineY);
-    doc.setFont("helvetica", "bold"); doc.setFontSize(8.5); doc.setTextColor(...BRAND);
+    doc.setFont(FONT, "bold"); doc.setFontSize(8.5); doc.setTextColor(...BRAND);
     doc.text(String(s.title || ""), cx, lineY + 13, { align: "center" });
     let yy = lineY + 13;
-    if (s.name) { yy += 12; doc.setFont("helvetica", "bold"); doc.setFontSize(9.5); doc.setTextColor(...INK); doc.text(String(s.name), cx, yy, { align: "center" }); }
-    if (s.meta) { yy += 11; doc.setFont("helvetica", "normal"); doc.setFontSize(7.5); doc.setTextColor(...MUTED); doc.text(String(s.meta), cx, yy, { align: "center" }); }
+    if (s.name) { yy += 12; doc.setFont(FONT, "bold"); doc.setFontSize(9.5); doc.setTextColor(...INK); doc.text(String(s.name), cx, yy, { align: "center" }); }
+    if (s.meta) { yy += 11; doc.setFont(FONT, "normal"); doc.setFontSize(7.5); doc.setTextColor(...MUTED); doc.text(String(s.meta), cx, yy, { align: "center" }); }
     // A signed approval by a configured signatory carries their Mobile / Email.
-    if (!s.noSig && !s.pending) sigContactLines(signatoryFor(s.name)).forEach((line) => { yy += 10; doc.setFont("helvetica", "normal"); doc.setFontSize(7.5); doc.setTextColor(...BODY); doc.text(line, cx, yy, { align: "center" }); });
+    if (!s.noSig && !s.pending) sigContactLines(signatoryFor(s.name)).forEach((line) => { yy += 10; doc.setFont(FONT, "normal"); doc.setFontSize(7.5); doc.setTextColor(...BODY); doc.text(line, cx, yy, { align: "center" }); });
     extra = Math.max(extra, yy - (lineY + 13));
   });
   return lineY + Math.max(52, extra + 26);
@@ -409,7 +421,7 @@ function drawTopRightQR(doc, qrText) {
   doc.setFillColor(255, 255, 255);
   doc.rect(x - pad, y - pad, size + pad * 2, size + pad * 2, "F");
   drawQR(doc, qrText, x, y, size);
-  doc.setFont("helvetica", "bold"); doc.setFontSize(6.4); doc.setTextColor(...BRAND);
+  doc.setFont(FONT, "bold"); doc.setFontSize(6.4); doc.setTextColor(...BRAND);
   doc.text("SCAN TO VERIFY", x + size / 2, y + size + 11, { align: "center", charSpace: 0.5 });
 }
 
@@ -433,7 +445,7 @@ function reportQrText({ title, subtitle, reference, generated }) {
  * supervisor → HR & Admin) plus paid-by / received-by signature lines.
  */
 export function downloadRequisitionVoucherPdf(req, opts = {}) {
-  const doc = new jsPDF({ orientation: "portrait", unit: "pt", format: "a4" });
+  const doc = newDoc({ orientation: "portrait", unit: "pt", format: "a4" });
   const pageW = doc.internal.pageSize.getWidth();
   const pageH = doc.internal.pageSize.getHeight();
   const guard = letterheadGuard();
@@ -496,16 +508,16 @@ export function downloadRequisitionVoucherPdf(req, opts = {}) {
   const awY = y + 10, awH = Math.max(24, 9 + wlines.length * 12);
   doc.setFillColor(...KVFILL);
   doc.rect(MARGIN, awY, pageW - MARGIN * 2, awH, "F");
-  doc.setFont("helvetica", "bold"); doc.setFontSize(8.5); doc.setTextColor(...INK);
+  doc.setFont(FONT, "bold"); doc.setFontSize(8.5); doc.setTextColor(...INK);
   doc.text("Amount in words:", MARGIN + 8, awY + 15);
-  doc.setFont("helvetica", "bolditalic"); doc.setTextColor(...BRAND);
+  doc.setFont(FONT, "bolditalic"); doc.setTextColor(...BRAND);
   doc.text(wlines, MARGIN + 96, awY + 15);
   y = awY + awH;
 
   // Remarks / justification (from the requisition narrative), when present.
   if (req.narrative && String(req.narrative).trim()) {
     y = drawSectionHeading(doc, y + 16, "Remarks / Justification");
-    doc.setFont("helvetica", "normal"); doc.setFontSize(9); doc.setTextColor(...BODY);
+    doc.setFont(FONT, "normal"); doc.setFontSize(9); doc.setTextColor(...BODY);
     const nlines = doc.splitTextToSize(String(req.narrative).trim(), pageW - MARGIN * 2);
     doc.text(nlines, MARGIN, y + 14);
     y = y + 14 + nlines.length * 12;
@@ -517,7 +529,7 @@ export function downloadRequisitionVoucherPdf(req, opts = {}) {
   let sy = y + 40;
   if (sy < pageH - 124 - SIG_H) sy = pageH - 124 - SIG_H;
   if (sy + SIG_H > pageH - 44) { doc.addPage(); guard(doc, doc.getNumberOfPages()); sy = drawLetterhead(doc) + 26; }
-  doc.setFont("helvetica", "italic"); doc.setFontSize(8); doc.setTextColor(...BODY);
+  doc.setFont(FONT, "italic"); doc.setFontSize(8); doc.setTextColor(...BODY);
   doc.text("Certified that the particulars above are correct and the payment is approved for disbursement.", MARGIN, sy - 12, { maxWidth: pageW - MARGIN * 2 });
   // Finance Officers' requests have a single approval level (HR & Admin), so
   // their voucher has no supervisor box.
@@ -545,7 +557,7 @@ export function downloadRequisitionVoucherPdf(req, opts = {}) {
  * stamp). A draft is watermarked and unsigned.
  */
 export function downloadQuotationPdf(q) {
-  const doc = new jsPDF({ orientation: "portrait", unit: "pt", format: "a4" });
+  const doc = newDoc({ orientation: "portrait", unit: "pt", format: "a4" });
   const pageW = doc.internal.pageSize.getWidth();
   const pageH = doc.internal.pageSize.getHeight();
   const guard = letterheadGuard();
@@ -603,14 +615,14 @@ export function downloadQuotationPdf(q) {
   const wl = doc.splitTextToSize(words, pageW - MARGIN * 2 - 140);
   const awY = y + 12, awH = Math.max(26, 12 + wl.length * 12);
   doc.setFillColor(...KVFILL); doc.rect(MARGIN, awY, pageW - MARGIN * 2, awH, "F");
-  doc.setFont("helvetica", "bolditalic"); doc.setFontSize(9.5); doc.setTextColor(200, 40, 30);
+  doc.setFont(FONT, "bolditalic"); doc.setFontSize(9.5); doc.setTextColor(200, 40, 30);
   doc.text(wl, MARGIN + 10, awY + 16);
   doc.setTextColor(...BRAND); doc.text(CURRENCY_WORDS[cur] || cur, pageW - MARGIN - 10, awY + 16, { align: "right" });
   y = awY + awH;
 
   if (q.notes && String(q.notes).trim()) {
     y = drawSectionHeading(doc, y + 16, "Notes / terms");
-    doc.setFont("helvetica", "normal"); doc.setFontSize(8.6); doc.setTextColor(...BODY);
+    doc.setFont(FONT, "normal"); doc.setFontSize(8.6); doc.setTextColor(...BODY);
     const nl = doc.splitTextToSize(String(q.notes).trim(), pageW - MARGIN * 2);
     if (y + 12 + nl.length * 11 > pageH - 60) { doc.addPage(); guard(doc, doc.getNumberOfPages()); y = drawLetterhead(doc) + 10; }
     doc.text(nl, MARGIN, y + 12); y += 12 + nl.length * 11;
@@ -620,28 +632,28 @@ export function downloadQuotationPdf(q) {
   const sig = SIGNATORIES[0] || {};
   let sy = y + 30;
   if (sy + 110 > pageH - 44) { doc.addPage(); guard(doc, doc.getNumberOfPages()); sy = drawLetterhead(doc) + 26; }
-  doc.setFont("helvetica", "bolditalic"); doc.setFontSize(10); doc.setTextColor(...INK);
+  doc.setFont(FONT, "bolditalic"); doc.setFontSize(10); doc.setTextColor(...INK);
   doc.text("Approved Signatory", MARGIN, sy);
   const img = draft ? null : sigImageOf(sig);
-  doc.setFont("helvetica", "bold"); doc.setFontSize(10); doc.setTextColor(...INK);
+  doc.setFont(FONT, "bold"); doc.setFontSize(10); doc.setTextColor(...INK);
   doc.text(String(sig.name || ""), MARGIN, sy + 22);
   const nameRight = MARGIN + doc.getTextWidth(String(sig.name || ""));
   let ly = sy + 22, emailY = 0, blockRight = nameRight;
-  if (sig.title) { ly += 13; doc.setFont("helvetica", "bold"); doc.setFontSize(8.8); doc.setTextColor(...BRAND); doc.text(String(sig.title), MARGIN, ly); blockRight = Math.max(blockRight, MARGIN + doc.getTextWidth(String(sig.title))); }
+  if (sig.title) { ly += 13; doc.setFont(FONT, "bold"); doc.setFontSize(8.8); doc.setTextColor(...BRAND); doc.text(String(sig.title), MARGIN, ly); blockRight = Math.max(blockRight, MARGIN + doc.getTextWidth(String(sig.title))); }
   sigContactLines(sig).forEach((line) => {
-    ly += 12; doc.setFont("helvetica", "normal"); doc.setFontSize(9); doc.setTextColor(...BODY); doc.text(line, MARGIN, ly);
+    ly += 12; doc.setFont(FONT, "normal"); doc.setFontSize(9); doc.setTextColor(...BODY); doc.text(line, MARGIN, ly);
     if (/^Email:/.test(line)) emailY = ly; else blockRight = Math.max(blockRight, MARGIN + doc.getTextWidth(line));
   });
   // Stamp sits right of the name/title/mobile lines, resting just above the Email line.
   if (img) drawSigBesideName(doc, img, blockRight, emailY ? emailY - 9 : ly + 2, 150, 66);
-  if (draft) { ly += 14; doc.setFont("helvetica", "italic"); doc.setFontSize(8); doc.setTextColor(...MUTED); doc.text(q.status === "pending_approval" ? "Draft — awaiting HR & Admin approval" : "Draft — not yet issued", MARGIN, ly); }
+  if (draft) { ly += 14; doc.setFont(FONT, "italic"); doc.setFontSize(8); doc.setTextColor(...MUTED); doc.text(q.status === "pending_approval" ? "Draft — awaiting HR & Admin approval" : "Draft — not yet issued", MARGIN, ly); }
 
   drawFooters(doc);
   if (draft) {
     for (let pg = 1; pg <= doc.getNumberOfPages(); pg++) {
       doc.setPage(pg);
       try { doc.saveGraphicsState(); doc.setGState(new doc.GState({ opacity: 0.1 })); } catch (e) { /* older jsPDF */ }
-      doc.setFont("helvetica", "bold"); doc.setFontSize(110); doc.setTextColor(200, 60, 50);
+      doc.setFont(FONT, "bold"); doc.setFontSize(110); doc.setTextColor(200, 60, 50);
       doc.text("DRAFT", pageW / 2, pageH / 2 + 40, { align: "center", angle: 35 });
       try { doc.restoreGraphicsState(); } catch (e) { /* noop */ }
     }
@@ -657,7 +669,7 @@ export function downloadQuotationPdf(q) {
  * nothing about the reason for leaving, conduct or performance.
  */
 export function downloadServiceCertificatePdf(e) {
-  const doc = new jsPDF({ orientation: "portrait", unit: "pt", format: "a4" });
+  const doc = newDoc({ orientation: "portrait", unit: "pt", format: "a4" });
   const pageW = doc.internal.pageSize.getWidth();
   const pageH = doc.internal.pageSize.getHeight();
   const guard = letterheadGuard();
@@ -676,11 +688,11 @@ export function downloadServiceCertificatePdf(e) {
   drawTopRightQR(doc, reportQrText({ title: "Certificate of Service", subtitle: `${name} · ${e.id}`, reference: ref, generated: todayLong() }));
   y = drawTitleBlock(doc, y, { eyebrow: "Human Resources", title: "CERTIFICATE OF SERVICE", subtitle: `${name} · ${e.id}`, meta: [], reference: ref });
 
-  doc.setFont("helvetica", "bold"); doc.setFontSize(10.5); doc.setTextColor(...INK);
+  doc.setFont(FONT, "bold"); doc.setFontSize(10.5); doc.setTextColor(...INK);
   doc.text("TO WHOM IT MAY CONCERN", MARGIN, y + 14);
   y += 32;
   const para = `This is to certify that ${name} was employed by ${company} as ${e.jobTitle || e.position || "a member of staff"}${e.department ? " in the " + e.department : ""} from ${longDate(e.employmentDate)} to ${longDate(e.exitDate)}, a period of ${service}.`;
-  doc.setFont("helvetica", "normal"); doc.setFontSize(10.5); doc.setTextColor(...BODY);
+  doc.setFont(FONT, "normal"); doc.setFontSize(10.5); doc.setTextColor(...BODY);
   const pl = doc.splitTextToSize(para, pageW - MARGIN * 2);
   doc.text(pl, MARGIN, y, { lineHeightFactor: 1.5 });
   y += pl.length * 15.75 + 10;
@@ -703,7 +715,7 @@ export function downloadServiceCertificatePdf(e) {
     columnStyles: { 0: { cellWidth: (pageW - MARGIN * 2) * 0.36, fontStyle: "bold", textColor: INK, fillColor: KVFILL } },
   });
 
-  doc.setFont("helvetica", "normal"); doc.setFontSize(10.5); doc.setTextColor(...BODY);
+  doc.setFont(FONT, "normal"); doc.setFontSize(10.5); doc.setTextColor(...BODY);
   const close = doc.splitTextToSize("This certificate is issued in accordance with the Employment Act, 2006. We wish them every success in their future endeavours.", pageW - MARGIN * 2);
   doc.text(close, MARGIN, y + 22, { lineHeightFactor: 1.5 });
   y += 22 + close.length * 15.75;
@@ -711,16 +723,16 @@ export function downloadServiceCertificatePdf(e) {
   const sig = SIGNATORIES[0] || {};
   let sy = y + 26;
   if (sy + 110 > pageH - 44) { doc.addPage(); guard(doc, doc.getNumberOfPages()); sy = drawLetterhead(doc) + 26; }
-  doc.setFont("helvetica", "bolditalic"); doc.setFontSize(10); doc.setTextColor(...INK);
+  doc.setFont(FONT, "bolditalic"); doc.setFontSize(10); doc.setTextColor(...INK);
   doc.text(`For and on behalf of ${company}`, MARGIN, sy);
   const img = sigImageOf(sig);
   if (img) drawSigImage(doc, img, MARGIN + 330, sy + 70, 150, 66);
-  doc.setFont("helvetica", "bold"); doc.setFontSize(10); doc.setTextColor(...INK);
+  doc.setFont(FONT, "bold"); doc.setFontSize(10); doc.setTextColor(...INK);
   doc.text(String(sig.name || ""), MARGIN, sy + 22);
   let ly = sy + 22;
-  if (sig.title) { ly += 13; doc.setFont("helvetica", "bold"); doc.setFontSize(8.8); doc.setTextColor(...BRAND); doc.text(String(sig.title), MARGIN, ly); }
-  sigContactLines(sig).forEach((line) => { ly += 12; doc.setFont("helvetica", "normal"); doc.setFontSize(9); doc.setTextColor(...BODY); doc.text(line, MARGIN, ly); });
-  ly += 13; doc.setFont("helvetica", "normal"); doc.setFontSize(9); doc.setTextColor(...BODY); doc.text(`Date: ${longDate(new Date().toISOString().slice(0, 10))}`, MARGIN, ly);
+  if (sig.title) { ly += 13; doc.setFont(FONT, "bold"); doc.setFontSize(8.8); doc.setTextColor(...BRAND); doc.text(String(sig.title), MARGIN, ly); }
+  sigContactLines(sig).forEach((line) => { ly += 12; doc.setFont(FONT, "normal"); doc.setFontSize(9); doc.setTextColor(...BODY); doc.text(line, MARGIN, ly); });
+  ly += 13; doc.setFont(FONT, "normal"); doc.setFontSize(9); doc.setTextColor(...BODY); doc.text(`Date: ${longDate(new Date().toISOString().slice(0, 10))}`, MARGIN, ly);
 
   drawFooters(doc);
   doc.save(`Certificate-of-Service-${e.id}.pdf`);
@@ -735,7 +747,7 @@ export function downloadServiceCertificatePdf(e) {
  * the approved signatory. Draft / void notes carry a watermark and no signature.
  */
 export function downloadCreditNotePdf(cn, client = null) {
-  const doc = new jsPDF({ orientation: "portrait", unit: "pt", format: "a4" });
+  const doc = newDoc({ orientation: "portrait", unit: "pt", format: "a4" });
   const pageW = doc.internal.pageSize.getWidth();
   const pageH = doc.internal.pageSize.getHeight();
   const guard = letterheadGuard();
@@ -761,7 +773,7 @@ export function downloadCreditNotePdf(cn, client = null) {
       : "DRAFT — not yet issued. Not valid as a credit note until issued.";
     doc.setFillColor(253, 236, 234); doc.setDrawColor(200, 60, 50); doc.setLineWidth(0.8);
     doc.rect(MARGIN, y + 2, pageW - MARGIN * 2, 22, "FD");
-    doc.setFont("helvetica", "bold"); doc.setFontSize(9); doc.setTextColor(170, 40, 30);
+    doc.setFont(FONT, "bold"); doc.setFontSize(9); doc.setTextColor(170, 40, 30);
     doc.text(doc.splitTextToSize(msg, pageW - MARGIN * 2 - 16)[0], MARGIN + 8, y + 16);
     y += 28;
   }
@@ -794,11 +806,11 @@ export function downloadCreditNotePdf(cn, client = null) {
   if (awY + awH > pageH - 60) { doc.addPage(); guard(doc, doc.getNumberOfPages()); }
   doc.setFillColor(...KVFILL); doc.rect(MARGIN, awY, pageW - MARGIN * 2, awH, "F");
   doc.setFillColor(...BRAND); doc.rect(MARGIN, awY, 3, awH, "F");
-  doc.setFont("helvetica", "bold"); doc.setFontSize(8.5); doc.setTextColor(...INK);
+  doc.setFont(FONT, "bold"); doc.setFontSize(8.5); doc.setTextColor(...INK);
   doc.text("Amount in words:", MARGIN + 10, awY + 18);
-  doc.setFont("helvetica", "bolditalic"); doc.setTextColor(...BRAND);
+  doc.setFont(FONT, "bolditalic"); doc.setTextColor(...BRAND);
   doc.text(wl, MARGIN + 92, awY + 18);
-  doc.setFont("helvetica", "bold"); doc.setFontSize(8); doc.setTextColor(...MUTED);
+  doc.setFont(FONT, "bold"); doc.setFontSize(8); doc.setTextColor(...MUTED);
   doc.text("TOTAL CREDIT", pageW - MARGIN - 10, awY + 12, { align: "right" });
   doc.setFontSize(12); doc.setTextColor(...BRAND);
   doc.text(`${cur} ${voMoney(tRef)}`, pageW - MARGIN - 10, awY + 25, { align: "right" });
@@ -806,14 +818,14 @@ export function downloadCreditNotePdf(cn, client = null) {
 
   if (cn.notes && String(cn.notes).trim()) {
     y = drawSectionHeading(doc, y + 18, "Notes");
-    doc.setFont("helvetica", "normal"); doc.setFontSize(8.6); doc.setTextColor(...BODY);
+    doc.setFont(FONT, "normal"); doc.setFontSize(8.6); doc.setTextColor(...BODY);
     const nl = doc.splitTextToSize(String(cn.notes).trim(), pageW - MARGIN * 2);
     if (y + 12 + nl.length * 11 > pageH - 60) { doc.addPage(); guard(doc, doc.getNumberOfPages()); y = drawLetterhead(doc) + 10; }
     doc.text(nl, MARGIN, y + 12); y += 12 + nl.length * 11;
   }
 
   // Credit statement — below the notes.
-  doc.setFont("helvetica", "italic"); doc.setFontSize(9); doc.setTextColor(...BODY);
+  doc.setFont(FONT, "italic"); doc.setFontSize(9); doc.setTextColor(...BODY);
   const stmt = doc.splitTextToSize("Your account has been credited with the amounts above to correct the following invoice(s) raised.", pageW - MARGIN * 2);
   if (y + 18 + stmt.length * 11 > pageH - 60) { doc.addPage(); guard(doc, doc.getNumberOfPages()); y = drawLetterhead(doc) + 10; }
   doc.text(stmt, MARGIN, y + 18); y += 8 + stmt.length * 11;
@@ -822,28 +834,28 @@ export function downloadCreditNotePdf(cn, client = null) {
   const sig = SIGNATORIES[0] || {};
   let sy = y + 30;
   if (sy + 110 > pageH - 44) { doc.addPage(); guard(doc, doc.getNumberOfPages()); sy = drawLetterhead(doc) + 26; }
-  doc.setFont("helvetica", "bolditalic"); doc.setFontSize(10); doc.setTextColor(...INK);
+  doc.setFont(FONT, "bolditalic"); doc.setFontSize(10); doc.setTextColor(...INK);
   doc.text("Approved Signatory", MARGIN, sy);
   const img = issued ? sigImageOf(sig) : null;
-  doc.setFont("helvetica", "bold"); doc.setFontSize(10); doc.setTextColor(...INK);
+  doc.setFont(FONT, "bold"); doc.setFontSize(10); doc.setTextColor(...INK);
   doc.text(String(sig.name || ""), MARGIN, sy + 22);
   const nameRight = MARGIN + doc.getTextWidth(String(sig.name || ""));
   let ly = sy + 22, emailY = 0, blockRight = nameRight;
-  if (sig.title) { ly += 13; doc.setFont("helvetica", "bold"); doc.setFontSize(8.8); doc.setTextColor(...BRAND); doc.text(String(sig.title), MARGIN, ly); blockRight = Math.max(blockRight, MARGIN + doc.getTextWidth(String(sig.title))); }
+  if (sig.title) { ly += 13; doc.setFont(FONT, "bold"); doc.setFontSize(8.8); doc.setTextColor(...BRAND); doc.text(String(sig.title), MARGIN, ly); blockRight = Math.max(blockRight, MARGIN + doc.getTextWidth(String(sig.title))); }
   sigContactLines(sig).forEach((line) => {
-    ly += 12; doc.setFont("helvetica", "normal"); doc.setFontSize(9); doc.setTextColor(...BODY); doc.text(line, MARGIN, ly);
+    ly += 12; doc.setFont(FONT, "normal"); doc.setFontSize(9); doc.setTextColor(...BODY); doc.text(line, MARGIN, ly);
     if (/^Email:/.test(line)) emailY = ly; else blockRight = Math.max(blockRight, MARGIN + doc.getTextWidth(line));
   });
   // Stamp sits right of the name/title/mobile lines, resting just above the Email line.
   if (img) drawSigBesideName(doc, img, blockRight, emailY ? emailY - 9 : ly + 2, 150, 66);
-  if (!issued) { ly += 14; doc.setFont("helvetica", "italic"); doc.setFontSize(8); doc.setTextColor(...MUTED); doc.text(isVoid ? "Void — not valid" : "Draft — not yet issued", MARGIN, ly); }
+  if (!issued) { ly += 14; doc.setFont(FONT, "italic"); doc.setFontSize(8); doc.setTextColor(...MUTED); doc.text(isVoid ? "Void — not valid" : "Draft — not yet issued", MARGIN, ly); }
 
   drawFooters(doc);
   if (!issued) {
     for (let pg = 1; pg <= doc.getNumberOfPages(); pg++) {
       doc.setPage(pg);
       try { doc.saveGraphicsState(); doc.setGState(new doc.GState({ opacity: 0.1 })); } catch (e) { /* older jsPDF */ }
-      doc.setFont("helvetica", "bold"); doc.setFontSize(110); doc.setTextColor(200, 60, 50);
+      doc.setFont(FONT, "bold"); doc.setFontSize(110); doc.setTextColor(200, 60, 50);
       doc.text(isVoid ? "VOID" : "DRAFT", pageW / 2, pageH / 2 + 40, { align: "center", angle: 35 });
       try { doc.restoreGraphicsState(); } catch (e) { /* noop */ }
     }
@@ -858,7 +870,7 @@ export function downloadCreditNotePdf(cn, client = null) {
  * items, VAT totals, amount in words, optional supplier bank, and signatures.
  */
 export function downloadPurchaseOrderPdf(po, opts = {}) {
-  const doc = new jsPDF({ orientation: "portrait", unit: "pt", format: "a4" });
+  const doc = newDoc({ orientation: "portrait", unit: "pt", format: "a4" });
   const pageW = doc.internal.pageSize.getWidth();
   const pageH = doc.internal.pageSize.getHeight();
   const guard = letterheadGuard();
@@ -896,7 +908,7 @@ export function downloadPurchaseOrderPdf(po, opts = {}) {
       : "DRAFT — awaiting HR & Admin approval. Not valid for supply until approved and issued.";
     doc.setFillColor(253, 236, 234); doc.setDrawColor(200, 60, 50); doc.setLineWidth(0.8);
     doc.rect(MARGIN, y + 2, pageW - MARGIN * 2, 22, "FD");
-    doc.setFont("helvetica", "bold"); doc.setFontSize(9); doc.setTextColor(170, 40, 30);
+    doc.setFont(FONT, "bold"); doc.setFontSize(9); doc.setTextColor(170, 40, 30);
     doc.text(doc.splitTextToSize(msg, pageW - MARGIN * 2 - 16)[0], MARGIN + 8, y + 16);
     y += 28;
   }
@@ -912,7 +924,7 @@ export function downloadPurchaseOrderPdf(po, opts = {}) {
   const keyW = 96, valW = (pageW - MARGIN * 2 - keyW * 2) / 2;
   y = runTable(doc, { body: detailRows, startY: y + 2, guard, columnStyles: { 0: { cellWidth: keyW }, 1: { cellWidth: valW }, 2: { cellWidth: keyW }, 3: { cellWidth: valW } } });
 
-  doc.setFont("helvetica", "italic"); doc.setFontSize(9); doc.setTextColor(...BODY);
+  doc.setFont(FONT, "italic"); doc.setFontSize(9); doc.setTextColor(...BODY);
   doc.text("Please arrange to supply the following items as per the quotation referenced above:", MARGIN, y + 16);
   y += 22;
 
@@ -931,9 +943,9 @@ export function downloadPurchaseOrderPdf(po, opts = {}) {
   const wlines = doc.splitTextToSize(words, pageW - MARGIN * 2 - 104);
   const awY = y + 10, awH = Math.max(24, 9 + wlines.length * 12);
   doc.setFillColor(...KVFILL); doc.rect(MARGIN, awY, pageW - MARGIN * 2, awH, "F");
-  doc.setFont("helvetica", "bold"); doc.setFontSize(8.5); doc.setTextColor(...INK);
+  doc.setFont(FONT, "bold"); doc.setFontSize(8.5); doc.setTextColor(...INK);
   doc.text("Amount in words:", MARGIN + 8, awY + 15);
-  doc.setFont("helvetica", "bolditalic"); doc.setTextColor(...BRAND);
+  doc.setFont(FONT, "bolditalic"); doc.setTextColor(...BRAND);
   doc.text(wlines, MARGIN + 96, awY + 15);
   y = awY + awH;
 
@@ -953,13 +965,13 @@ export function downloadPurchaseOrderPdf(po, opts = {}) {
     : [[po.bankName ? `Bank: ${po.bankName}` : null, po.bankBranch ? `Branch: ${po.bankBranch}` : null, po.bankAccount ? `Account: ${po.bankAccount}` : null].filter(Boolean).join("    ")].filter(Boolean);
   if (isIntl ? bankLines.length > 1 || po.bankName || po.bankAccount : (po.bankAccount || po.bankName)) {
     y = drawSectionHeading(doc, y + 16, isIntl ? `Supplier bank details (${cur})` : "Supplier bank details");
-    doc.setFont("helvetica", "normal"); doc.setFontSize(8.6); doc.setTextColor(...BODY);
+    doc.setFont(FONT, "normal"); doc.setFontSize(8.6); doc.setTextColor(...BODY);
     if (isIntl) { bankLines.forEach((ln, i) => doc.text(ln, MARGIN, y + 12 + i * 12)); y += 10 + bankLines.length * 12; }
     else { doc.text(bankLines[0], MARGIN, y + 12); y += 18; }
   }
   if (po.notes && String(po.notes).trim()) {
     y = drawSectionHeading(doc, y + 14, "Notes");
-    doc.setFont("helvetica", "normal"); doc.setFontSize(8.6); doc.setTextColor(...BODY);
+    doc.setFont(FONT, "normal"); doc.setFontSize(8.6); doc.setTextColor(...BODY);
     const nl = doc.splitTextToSize(String(po.notes).trim(), pageW - MARGIN * 2);
     doc.text(nl, MARGIN, y + 12); y += 12 + nl.length * 11;
   }
@@ -993,7 +1005,7 @@ export function downloadPurchaseOrderPdf(po, opts = {}) {
     for (let pg = 1; pg <= doc.getNumberOfPages(); pg++) {
       doc.setPage(pg);
       try { doc.saveGraphicsState(); doc.setGState(new doc.GState({ opacity: 0.1 })); } catch (e) { /* older jsPDF: draw without opacity */ }
-      doc.setFont("helvetica", "bold"); doc.setFontSize(110); doc.setTextColor(200, 60, 50);
+      doc.setFont(FONT, "bold"); doc.setFontSize(110); doc.setTextColor(200, 60, 50);
       doc.text(po.status === "rejected" ? "REJECTED" : "DRAFT", pageW / 2, pageH / 2 + 40, { align: "center", angle: 35 });
       try { doc.restoreGraphicsState(); } catch (e) { /* noop */ }
     }
@@ -1009,14 +1021,14 @@ function landlordHeader(doc, profile, title, subtitle) {
   const pageW = doc.internal.pageSize.getWidth();
   const p = profile || {};
   let y = 46;
-  doc.setFont("helvetica", "bold"); doc.setFontSize(17); doc.setTextColor(...INK);
+  doc.setFont(FONT, "bold"); doc.setFontSize(17); doc.setTextColor(...INK);
   doc.text(String(p.landlordName || "Landlord"), MARGIN, y);
-  doc.setFont("helvetica", "normal"); doc.setFontSize(9); doc.setTextColor(...BODY);
+  doc.setFont(FONT, "normal"); doc.setFontSize(9); doc.setTextColor(...BODY);
   const lines = [p.address, [p.phone, p.email].filter(Boolean).join("  ·  ")].filter(Boolean);
   lines.forEach((l, i) => doc.text(String(l), MARGIN, y + 15 + i * 12));
-  doc.setFont("helvetica", "bold"); doc.setFontSize(15); doc.setTextColor(...BRAND);
+  doc.setFont(FONT, "bold"); doc.setFontSize(15); doc.setTextColor(...BRAND);
   doc.text(String(title).toUpperCase(), pageW - MARGIN, y, { align: "right" });
-  if (subtitle) { doc.setFont("helvetica", "normal"); doc.setFontSize(9); doc.setTextColor(...BODY); doc.text(String(subtitle), pageW - MARGIN, y + 15, { align: "right" }); }
+  if (subtitle) { doc.setFont(FONT, "normal"); doc.setFontSize(9); doc.setTextColor(...BODY); doc.text(String(subtitle), pageW - MARGIN, y + 15, { align: "right" }); }
   y += 15 + Math.max(lines.length, 1) * 12 + 6;
   doc.setDrawColor(...BRAND); doc.setLineWidth(1.6); doc.line(MARGIN, y, pageW - MARGIN, y);
   return y + 20;
@@ -1027,7 +1039,7 @@ function landlordFooter(doc, profile) {
   for (let i = 1; i <= n; i++) {
     doc.setPage(i);
     doc.setDrawColor(...RULE); doc.setLineWidth(0.5); doc.line(MARGIN, pageH - 34, pageW - MARGIN, pageH - 34);
-    doc.setFont("helvetica", "normal"); doc.setFontSize(7.5); doc.setTextColor(...MUTED);
+    doc.setFont(FONT, "normal"); doc.setFontSize(7.5); doc.setTextColor(...MUTED);
     doc.text(`${(profile && profile.landlordName) || "Landlord"} · generated ${todayLong()}`, MARGIN, pageH - 22);
     doc.text(`Page ${i} of ${n}`, pageW - MARGIN, pageH - 22, { align: "right" });
   }
@@ -1044,7 +1056,7 @@ function kvBlock(doc, y, rows) {
 
 /** Rent receipt for one payment. */
 export function downloadRentReceiptPdf({ profile, payment, tenantName, unitLabel, balanceAfter }) {
-  const doc = new jsPDF({ orientation: "portrait", unit: "pt", format: "a5" });
+  const doc = newDoc({ orientation: "portrait", unit: "pt", format: "a5" });
   const pageW = doc.internal.pageSize.getWidth();
   let y = landlordHeader(doc, profile, "Receipt", payment.receiptNo || payment.id);
   y = kvBlock(doc, y, [
@@ -1057,22 +1069,22 @@ export function downloadRentReceiptPdf({ profile, payment, tenantName, unitLabel
   ]);
   y += 16;
   doc.setFillColor(...KVFILL); doc.roundedRect(MARGIN, y, pageW - MARGIN * 2, 46, 4, 4, "F");
-  doc.setFont("helvetica", "normal"); doc.setFontSize(9); doc.setTextColor(...BODY);
+  doc.setFont(FONT, "normal"); doc.setFontSize(9); doc.setTextColor(...BODY);
   doc.text("Amount received", MARGIN + 12, y + 18);
-  doc.setFont("helvetica", "bold"); doc.setFontSize(16); doc.setTextColor(...INK);
+  doc.setFont(FONT, "bold"); doc.setFontSize(16); doc.setTextColor(...INK);
   doc.text(tMoney(payment.amount), pageW - MARGIN - 12, y + 30, { align: "right" });
-  doc.setFont("helvetica", "italic"); doc.setFontSize(8); doc.setTextColor(...BRAND);
+  doc.setFont(FONT, "italic"); doc.setFontSize(8); doc.setTextColor(...BRAND);
   const words = doc.splitTextToSize(`${numberToWords(payment.amount)} Uganda Shillings only`, (pageW - MARGIN * 2) * 0.55);
   doc.text(words, MARGIN + 12, y + 31);
   y += 62;
   if (payment.kind !== "deposit" && balanceAfter != null) {
-    doc.setFont("helvetica", "normal"); doc.setFontSize(9); doc.setTextColor(...BODY);
+    doc.setFont(FONT, "normal"); doc.setFontSize(9); doc.setTextColor(...BODY);
     doc.text(balanceAfter > 0 ? `Balance still due after this payment: ${tMoney(balanceAfter)}` : balanceAfter < 0 ? `Paid in advance (credit): ${tMoney(-balanceAfter)}` : "Account fully paid up to date.", MARGIN, y);
     y += 16;
   }
   y += 34;
   doc.setDrawColor(...RULE); doc.line(MARGIN, y, MARGIN + 160, y);
-  doc.setFont("helvetica", "normal"); doc.setFontSize(8.5); doc.setTextColor(...BODY);
+  doc.setFont(FONT, "normal"); doc.setFontSize(8.5); doc.setTextColor(...BODY);
   doc.text(`Received by: ${(profile && profile.landlordName) || "Landlord"}`, MARGIN, y + 12);
   landlordFooter(doc, profile);
   doc.save(`Receipt-${payment.receiptNo || payment.id}.pdf`);
@@ -1080,7 +1092,7 @@ export function downloadRentReceiptPdf({ profile, payment, tenantName, unitLabel
 
 /** Tenant statement: charges and payments with running balance. */
 export function downloadTenantStatementPdf({ profile, tenantName, tenantPhone, unitLabel, lease, rows, summary }) {
-  const doc = new jsPDF({ orientation: "portrait", unit: "pt", format: "a4" });
+  const doc = newDoc({ orientation: "portrait", unit: "pt", format: "a4" });
   let y = landlordHeader(doc, profile, "Statement", `As at ${tDate(new Date().toISOString())}`);
   y = kvBlock(doc, y, [
     ["Tenant", `${tenantName}${tenantPhone ? ` · ${tenantPhone}` : ""}`],
@@ -1097,11 +1109,11 @@ export function downloadTenantStatementPdf({ profile, tenantName, tenantPhone, u
     columnStyles: { 3: { halign: "right" }, 4: { halign: "right" }, 5: { halign: "right", fontStyle: "bold" } },
   });
   y += 14;
-  doc.setFont("helvetica", "bold"); doc.setFontSize(11);
+  doc.setFont(FONT, "bold"); doc.setFontSize(11);
   doc.setTextColor(...(summary.balance > 0 ? [180, 50, 40] : [20, 120, 70]));
   doc.text(summary.balance > 0 ? `Amount due: ${tMoney(summary.balance)}` : summary.balance < 0 ? `In credit: ${tMoney(-summary.balance)}` : "Fully paid — nothing due", MARGIN, y);
   if (profile && profile.paymentInstructions) {
-    doc.setFont("helvetica", "normal"); doc.setFontSize(9); doc.setTextColor(...BODY);
+    doc.setFont(FONT, "normal"); doc.setFontSize(9); doc.setTextColor(...BODY);
     doc.text(doc.splitTextToSize(`How to pay: ${profile.paymentInstructions}`, doc.internal.pageSize.getWidth() - MARGIN * 2), MARGIN, y + 18);
   }
   landlordFooter(doc, profile);
@@ -1110,7 +1122,7 @@ export function downloadTenantStatementPdf({ profile, tenantName, tenantPhone, u
 
 /** Rent roll: every unit with tenant, rent, balance and status. */
 export function downloadRentRollPdf({ profile, rows, totals }) {
-  const doc = new jsPDF({ orientation: "landscape", unit: "pt", format: "a4" });
+  const doc = newDoc({ orientation: "landscape", unit: "pt", format: "a4" });
   let y = landlordHeader(doc, profile, "Rent roll", `As at ${tDate(new Date().toISOString())}`);
   y = runTable(doc, {
     startY: y, guard: () => {},
@@ -1119,7 +1131,7 @@ export function downloadRentRollPdf({ profile, rows, totals }) {
     columnStyles: { 5: { halign: "right" }, 6: { halign: "right", fontStyle: "bold" }, 8: { halign: "right" } },
   });
   y += 14;
-  doc.setFont("helvetica", "bold"); doc.setFontSize(10); doc.setTextColor(...INK);
+  doc.setFont(FONT, "bold"); doc.setFontSize(10); doc.setTextColor(...INK);
   doc.text(totals, MARGIN, y);
   landlordFooter(doc, profile);
   doc.save(`Rent-Roll-${new Date().toISOString().slice(0, 10)}.pdf`);

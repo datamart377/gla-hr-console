@@ -5970,7 +5970,7 @@ function SupplierPaymentAdvice({ ctx, run, row }) {
     if (!w) { alert("Please allow pop-ups to print the payment advice."); return; }
     const row2 = (l, v, c) => `<tr><td style="padding:7px 0;color:#555;border-bottom:1px solid #eee">${l}</td><td style="padding:7px 0;text-align:right;font-weight:600;border-bottom:1px solid #eee;color:${c || "#111"}">${v}</td></tr>`;
     w.document.write(`<!doctype html><html><head><meta charset="utf-8"><title>Payment Advice — ${row.name}</title>
-      <style>body{font-family:Arial,Helvetica,sans-serif;color:#111;margin:36px;max-width:640px}
+      <style>body{font-family:'Source Sans 3','Segoe UI','Helvetica Neue',Arial,sans-serif;color:#111;margin:36px;max-width:640px}
       .hd{background:#10131a;color:#fff;padding:16px 18px;border-radius:10px}
       .hd h1{font-size:17px;margin:0;font-weight:800}.hd .a{font-size:11px;color:#bcc3cf;margin-top:3px}
       .hd .e{margin-top:9px;font-size:10.5px;letter-spacing:.06em;text-transform:uppercase;color:#e0a92b}
