@@ -1861,7 +1861,7 @@ function Login({ employees, live, authenticate, notice }) {
             <div style={{ color: "var(--text-2)", fontSize: 12.5, marginTop: 4, marginBottom: 18 }}>
               {mode === "forgot" ? "Enter your company email and we'll send you a link to set a new password."
                 : mode === "reset" ? "Set a new password for your account. Minimum 8 characters."
-                : "Your view is set automatically by your role — management get the console, staff get self-service."}
+                : null}
             </div>
 
             {mode === "signin" && (
