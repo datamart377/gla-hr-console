@@ -337,7 +337,10 @@ const can = (ctx, moduleId) => { const r = currentRole(ctx); return !r || r.modu
 // Self-service views inside the console: need the "selfservice" module and a
 // linked employee record (the portal is always about the signed-in person).
 const MY_VIEWS = new Set(["myportal", "myprofile", "clockin", "myleave", "mypayslip", "myadvance", "myfile"]);
-const canView = (ctx, id) => MY_VIEWS.has(id) ? (can(ctx, "selfservice") && !!(ctx && ctx.currentEmp)) : can(ctx, id);
+// Reports: the full Reports module, or just the attendance reports (e.g. Finance).
+const canAttendanceReportsOnly = (ctx) => !can(ctx, "reports") && can(ctx, "attendanceReports") && can(ctx, "attendance");
+const canView = (ctx, id) => MY_VIEWS.has(id) ? (can(ctx, "selfservice") && !!(ctx && ctx.currentEmp))
+  : id === "reports" ? (can(ctx, "reports") || canAttendanceReportsOnly(ctx)) : can(ctx, id);
 const canDo = (ctx, action) => { const r = currentRole(ctx); return !r || r.actions?.[action] !== false; };
 // Salary figures are payroll data — only roles with the Payroll module see them.
 const seesPay = (ctx) => can(ctx, "payroll");
@@ -9077,8 +9080,12 @@ function Reports({ ctx }) {
       ["stock-reports", "Inventory", Boxes],
     ] },
   ];
+  // Roles with only "Attendance reports" (e.g. Finance) see just Attendance,
+  // Daily Register and the Clock-in Map.
+  const ATTENDANCE_ONLY = new Set(["attendance", "daily", "geo-map"]);
+  const limited = canAttendanceReportsOnly(ctx);
   const groups = allGroups
-    .map((g) => ({ ...g, tabs: g.tabs.filter(([id]) => can(ctx, TAB_MODULE[id] || id)) }))
+    .map((g) => ({ ...g, tabs: g.tabs.filter(([id]) => can(ctx, TAB_MODULE[id] || id) && (!limited || ATTENDANCE_ONLY.has(id))) }))
     .filter((g) => g.tabs.length);
   const firstTab = (groups[0] && groups[0].tabs[0] && groups[0].tabs[0][0]) || "";
   const [tabState, setTab] = useState(firstTab);
