@@ -11029,7 +11029,7 @@ function SettingsSites({ ctx, readOnly }) {
   const del = (i) => { if (window.confirm(`Remove the site “${geos[i].name}”? Staff will no longer match to it on clock-in.`)) setGeos((prev) => prev.filter((_, idx) => idx !== i)); };
 
   const shown = geos.map((g, i) => ({ g, i }))
-    .filter(({ g }) => !q || `${g.name} ${g.area || ""} ${g.brand || ""}`.toLowerCase().includes(q.toLowerCase()));
+    .filter(({ g }) => !q || `${g.name} ${g.area || ""} ${g.district || ""} ${g.address || ""} ${g.brand || ""}`.toLowerCase().includes(q.toLowerCase()));
   const pageCount = Math.max(1, Math.ceil(shown.length / PER_PAGE));
   const safePage = Math.min(Math.max(0, page), pageCount - 1);
   const pageRows = shown.slice(safePage * PER_PAGE, safePage * PER_PAGE + PER_PAGE);
@@ -11052,7 +11052,7 @@ function SettingsSites({ ctx, readOnly }) {
       <Card>
         <DataTable
           columns={[
-            { label: "Site", render: ({ g }) => <div><div style={{ fontWeight: 600, color: "var(--text)" }}>{g.name}</div>{(g.area || g.brand) && <div style={{ fontSize: 11.5, color: "var(--muted)" }}>{[g.brand, g.area].filter(Boolean).join(" · ")}</div>}</div> },
+            { label: "Site", render: ({ g }) => <div><div style={{ fontWeight: 600, color: "var(--text)" }}>{g.name}{g.verify && <span title={g.verifyNote || "Pin not field-confirmed"} style={{ marginLeft: 8, fontSize: 10.5, fontWeight: 700, color: "var(--warning)", background: "var(--warning-dim)", borderRadius: 999, padding: "2px 7px", verticalAlign: "middle" }}>Check on site</span>}</div>{(g.area || g.brand) && <div style={{ fontSize: 11.5, color: "var(--muted)" }}>{[g.brand, g.area].filter(Boolean).join(" · ")}</div>}</div> },
             { label: "Coordinates", render: ({ g }) => <span className="mono" style={{ fontSize: 12 }}>{Number(g.lat).toFixed(6)}, {Number(g.lng).toFixed(6)}</span> },
             { label: "Radius", num: true, render: ({ g }) => `${g.radius || 150} m` },
             { label: "", render: ({ i }) => readOnly ? null : (
@@ -11101,7 +11101,9 @@ function SiteEditModal({ site, onSave, onClose }) {
     if (isNaN(lat) || lat < -90 || lat > 90) return alert("Enter a valid latitude (decimal degrees, e.g. 0.29977).");
     if (isNaN(lng) || lng < -180 || lng > 180) return alert("Enter a valid longitude (decimal degrees, e.g. 32.59656).");
     if (isNaN(radius) || radius < 20) return alert("Enter a radius of at least 20 metres.");
-    onSave({ id: f.id, name: f.name.trim(), brand: f.brand.trim() || undefined, area: f.area.trim() || undefined, lat, lng, radius });
+    // New coordinates (e.g. captured on site) clear the "check on site" flag.
+    const moved = !site || Number(site.lat) !== lat || Number(site.lng) !== lng;
+    onSave({ id: f.id, name: f.name.trim(), brand: f.brand.trim() || undefined, area: f.area.trim() || undefined, lat, lng, radius, ...(moved ? { verify: false, verifyNote: undefined } : {}) });
   };
   return (
     <Modal title={site ? "Edit site" : "Add site"} sub={site ? site.name : "New clock-in location"} onClose={onClose}
