@@ -14,7 +14,7 @@ import {
   Home,
 } from "lucide-react";
 import { downloadReportPdf, downloadDocumentPdf, downloadRequisitionVoucherPdf, downloadPurchaseOrderPdf, downloadQuotationPdf, downloadCreditNotePdf, downloadServiceCertificatePdf, downloadRentReceiptPdf, downloadTenantStatementPdf, downloadRentRollPdf } from "./reportLazy.js";
-import { COMPANY, SIGNATORIES, PAYROLL_SIGNATORIES, ALL_SIGNATORIES, setReportCompany, setReportSignatories, setReportStaffContacts, signatureFor, isSigImage, samePerson, sigContactLines } from "./reportConstants.js";
+import { COMPANY, SIGNATORIES, PAYROLL_SIGNATORIES, ALL_SIGNATORIES, setReportCompany, setReportSignatories, setReportStaffContacts, signatureFor, isSigImage, samePerson, sigContactLines, quoteSignatures } from "./reportConstants.js";
 import { downloadBankReportXlsx, downloadScheduleXlsx } from "./bankXlsxLazy.js";
 import { GLA_LOGOTYPE, GLA_MARK, GLA_MARK_BG } from "./header.js";
 import {
@@ -6711,6 +6711,9 @@ function excelQuote(ctx, raw) {
       ...(q.revision ? [`Revision: Rev. ${q.revision}${q.revisionReason ? ` — ${q.revisionReason}` : ""}. Supersedes all earlier versions of ${q.quoteNo}.`] : []),
       `Our Ref: ${q.revision ? `${q.quoteNo} — Revision ${q.revision}` : (q.quoteNo || "—")}    Date: ${fmtDate(q.date)}    Quote validity: ${q.validityDays} calendar days (to ${fmtDate(quoteValidUntil(q))})    Currency: ${QUOTE_CURRENCY_WORDS[cur] || cur}`,
       `Amount in words: ${poAmountWords(t.grand)} ${QUOTE_CURRENCY_WORDS[cur] || cur} only`,
+      ...(() => { const qs = quoteSignatures(q); if (!qs) return [];
+        const who = (p, label) => p ? `${label}: ${p.name}${p.title ? ` (${p.title})` : ""}${p.at ? ` · ${fmtDate(String(p.at).slice(0, 10))}` : ""}` : `${label}: pending HR & Admin approval`;
+        return [who(qs.preparer, "Prepared by"), who(quoteIsDraft(q) ? null : qs.approver, "Approved by (HR & Admin)")]; })(),
     ],
     columns: [
       { header: "No", width: 5 }, { header: "Description & Specification", width: 48, wrap: true }, { header: "Item", width: 8 }, { header: "Qty", width: 7 },
@@ -7598,6 +7601,7 @@ function QuotationPreview({ ctx, q: raw }) {
   const disp = quoteDisplayStatus(q, TODAY);
   const sig = SIGNATORIES[0] || {};
   const sigImg = isSigImage(sig.signature) ? sig.signature : signatureFor(sig.name);
+  const qSigs = quoteSignatures(q); // Finance-initiated: "Prepared by" + "Approved by"
   const approver = isHrOrAdmin(ctx);
   const setStatus = async (status) => {
     if (["sent", "pending_approval", "approved"].includes(status) && !String(q.attn || "").trim()) {
@@ -7697,7 +7701,31 @@ function QuotationPreview({ ctx, q: raw }) {
           <span style={{ color: "var(--danger)", fontWeight: 700, fontStyle: "italic" }}>{poAmountWords(t.grand)}</span> <span style={{ color: "var(--brand)", fontWeight: 700, fontStyle: "italic" }}>{QUOTE_CURRENCY_WORDS[cur] || cur}</span>
         </div>
         {q.notes && String(q.notes).trim() && <div style={{ marginTop: 14, fontSize: 12, color: body, whiteSpace: "pre-wrap" }}><b style={{ color: ink }}>Notes / terms: </b>{String(q.notes).trim()}</div>}
-        <div style={{ marginTop: 24, display: "flex", alignItems: "flex-end", gap: 18 }}>
+        {qSigs && (
+          <div style={{ marginTop: 24, display: "grid", gridTemplateColumns: "1fr 1fr", gap: 24 }}>
+            {[
+              { heading: "Prepared by", p: qSigs.preparer, label: "Initiated", note: "Initiated electronically in IHRSM" },
+              { heading: "Approved by (HR & Admin)", p: quoteIsDraft(q) ? null : qSigs.approver, label: "Approved", note: "Approved electronically in IHRSM",
+                pending: q.status === "pending_approval" ? "Awaiting HR & Admin approval" : "Not yet submitted for approval" },
+            ].map((c) => (
+              <div key={c.heading}>
+                <div style={{ fontWeight: 700, fontStyle: "italic", fontSize: 12.5, color: ink, marginBottom: 6 }}>{c.heading}</div>
+                <div style={{ height: 64, display: "flex", alignItems: "flex-end", borderBottom: "1px solid var(--border)", marginBottom: 6 }}>
+                  {c.p && c.p.signature ? <img src={c.p.signature} alt={`Signature of ${c.p.name}`} style={{ height: 60 }} />
+                    : c.p ? <div><div style={{ fontStyle: "italic", fontWeight: 700, fontSize: 17, color: "var(--brand)" }}>{c.p.name}</div><div style={{ fontSize: 10.5, color: "var(--muted)", fontStyle: "italic" }}>{c.note}</div></div>
+                    : <span style={{ fontSize: 12, color: "var(--muted)", fontStyle: "italic" }}>{c.pending}</span>}
+                </div>
+                {c.p && <>
+                  <div style={{ fontSize: 12.5, color: ink, fontWeight: 600 }}>{c.p.name}</div>
+                  {c.p.title && <div style={{ fontSize: 11.5, color: "var(--brand)", fontWeight: 600 }}>{c.p.title}</div>}
+                  {sigContactLines(c.p).map((l) => <div key={l} style={{ fontSize: 11.5, color: body }}>{l}</div>)}
+                  {c.p.at && <div style={{ fontSize: 11, color: "var(--muted)", fontStyle: "italic" }}>{c.label}: {fmtDate(String(c.p.at).slice(0, 10))}</div>}
+                </>}
+              </div>
+            ))}
+          </div>
+        )}
+        {!qSigs && <div style={{ marginTop: 24, display: "flex", alignItems: "flex-end", gap: 18 }}>
           <div>
             <div style={{ fontWeight: 700, fontStyle: "italic", fontSize: 12.5, color: ink, marginBottom: 6 }}>Approved Signatory</div>
             <div style={{ fontSize: 12.5, color: ink, fontWeight: 600 }}>{sig.name || "—"}</div>
@@ -7706,7 +7734,7 @@ function QuotationPreview({ ctx, q: raw }) {
           </div>
           {sigImg && !quoteIsDraft(q) && <img src={sigImg} alt={`Signature of ${sig.name}`} style={{ height: 70 }} />}
           {quoteIsDraft(q) && <span style={{ fontSize: 11.5, color: "var(--muted)", fontStyle: "italic" }}>{q.status === "pending_approval" ? "Draft — awaiting HR & Admin approval; signature added once approved" : approver ? "Draft — signature added once you approve it" : "Draft — signature added once HR & Admin approve it"}</span>}
-        </div>
+        </div>}
       </div>
     </Modal>
   );

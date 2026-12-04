@@ -18,7 +18,7 @@ import qrcode from "qrcode-generator";
 import { GLA_HEADER, GLA_HEADER_RATIO } from "./header.js";
 // Letterhead text + signatories live in a tiny dependency-free module so the
 // app can import them without loading jsPDF. Re-exported here for compatibility.
-import { COMPANY, setReportCompany, SIGNATORIES, setReportSignatories, signatureFor, isSigImage, samePerson, sigContactLines, signatoryFor, titleEyebrow } from "./reportConstants.js";
+import { COMPANY, setReportCompany, SIGNATORIES, setReportSignatories, signatureFor, isSigImage, samePerson, sigContactLines, signatoryFor, titleEyebrow, quoteSignatures } from "./reportConstants.js";
 import { quoteTotals, quoteRef } from "./data.js";
 export { COMPANY, setReportCompany, SIGNATORIES, setReportSignatories };
 
@@ -155,6 +155,42 @@ function drawSigBesideName(doc, img, nameRightX, baseY, maxW, maxH) {
     doc.addImage(img, /jpe?g/i.test(p.fileType || "") ? "JPEG" : "PNG", nameRightX + 8, baseY - h, w, h);
     return true;
   } catch (e) { return false; }
+}
+
+// Two-column sign-off ("Prepared by" / "Approved by"): signature area (image, or
+// the person's name as an electronic signature), a rule, then name, title,
+// contacts and the date they acted. A column without a person shows pendingText.
+function drawSignOffColumns(doc, sy, cols) {
+  const pageW = doc.internal.pageSize.getWidth();
+  const colW = (pageW - MARGIN * 2) / cols.length;
+  let bottom = sy;
+  cols.forEach((c, i) => {
+    const x = MARGIN + i * colW, lineW = colW - 24;
+    doc.setFont(FONT, "bolditalic"); doc.setFontSize(10); doc.setTextColor(...INK);
+    doc.text(c.heading, x, sy);
+    const p = c.person;
+    if (p && p.signature && c.showImage !== false) {
+      drawSigImage(doc, p.signature, x + Math.min(lineW, 170) / 2, sy + 64, Math.min(lineW, 170), 56);
+    } else if (p) {
+      doc.setFont(FONT, "bolditalic"); doc.setFontSize(14); doc.setTextColor(...BRAND);
+      doc.text(String(p.name || ""), x + 2, sy + 50);
+      doc.setFont(FONT, "italic"); doc.setFontSize(7.5); doc.setTextColor(...MUTED);
+      doc.text(c.eNote || "Signed electronically in IHRSM", x + 2, sy + 61);
+    } else {
+      doc.setFont(FONT, "italic"); doc.setFontSize(9); doc.setTextColor(...MUTED);
+      doc.text(c.pendingText || "Pending", x + 2, sy + 52);
+    }
+    doc.setDrawColor(...RULE); doc.setLineWidth(0.8); doc.line(x, sy + 68, x + lineW, sy + 68);
+    let ly = sy + 68;
+    if (p) {
+      ly += 14; doc.setFont(FONT, "bold"); doc.setFontSize(10); doc.setTextColor(...INK); doc.text(String(p.name || ""), x, ly);
+      if (p.title) { ly += 12; doc.setFont(FONT, "bold"); doc.setFontSize(8.8); doc.setTextColor(...BRAND); doc.text(String(p.title), x, ly); }
+      sigContactLines(p).forEach((line) => { ly += 11.5; doc.setFont(FONT, "normal"); doc.setFontSize(8.8); doc.setTextColor(...BODY); doc.text(doc.splitTextToSize(line, lineW)[0], x, ly); });
+      if (p.at) { ly += 12; doc.setFont(FONT, "italic"); doc.setFontSize(8); doc.setTextColor(...MUTED); doc.text(`${c.dateLabel || "Date"}: ${voDate(String(p.at).slice(0, 10))}`, x, ly); }
+    }
+    bottom = Math.max(bottom, ly);
+  });
+  return bottom;
 }
 
 function drawSignatories(doc, startY, signatories) {
@@ -628,10 +664,23 @@ export function downloadQuotationPdf(q) {
     doc.text(nl, MARGIN, y + 12); y += 12 + nl.length * 11;
   }
 
+  // Quotations initiated by Finance (anyone but HR & Admin) carry two signatures:
+  // the initiator ("Prepared by") and the HR & Admin approver ("Approved by").
+  const qSigs = quoteSignatures(q);
+  if (qSigs) {
+    let sy = y + 30;
+    if (sy + 150 > pageH - 44) { doc.addPage(); guard(doc, doc.getNumberOfPages()); sy = drawLetterhead(doc) + 26; }
+    drawSignOffColumns(doc, sy, [
+      { heading: "Prepared by", person: qSigs.preparer, dateLabel: "Initiated", eNote: "Initiated electronically in IHRSM" },
+      { heading: "Approved by (HR & Admin)", person: draft ? null : qSigs.approver, dateLabel: "Approved", eNote: "Approved electronically in IHRSM",
+        pendingText: q.status === "pending_approval" ? "Awaiting HR & Admin approval" : "Not yet submitted for approval" },
+    ]);
+  }
   // Approved signatory — name, title, contact, with signature & stamp once sent.
   const sig = SIGNATORIES[0] || {};
   let sy = y + 30;
-  if (sy + 110 > pageH - 44) { doc.addPage(); guard(doc, doc.getNumberOfPages()); sy = drawLetterhead(doc) + 26; }
+  if (!qSigs && sy + 110 > pageH - 44) { doc.addPage(); guard(doc, doc.getNumberOfPages()); sy = drawLetterhead(doc) + 26; }
+  if (!qSigs) {
   doc.setFont(FONT, "bolditalic"); doc.setFontSize(10); doc.setTextColor(...INK);
   doc.text("Approved Signatory", MARGIN, sy);
   const img = draft ? null : sigImageOf(sig);
@@ -647,6 +696,7 @@ export function downloadQuotationPdf(q) {
   // Stamp sits right of the name/title/mobile lines, resting just above the Email line.
   if (img) drawSigBesideName(doc, img, blockRight, emailY ? emailY - 9 : ly + 2, 150, 66);
   if (draft) { ly += 14; doc.setFont(FONT, "italic"); doc.setFontSize(8); doc.setTextColor(...MUTED); doc.text(q.status === "pending_approval" ? "Draft — awaiting HR & Admin approval" : "Draft — not yet issued", MARGIN, ly); }
+  }
 
   drawFooters(doc);
   if (draft) {

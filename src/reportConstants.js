@@ -108,7 +108,7 @@ export function setReportStaffContacts(employees) {
   if (!Array.isArray(employees)) return;
   STAFF_CONTACTS = employees
     .filter((e) => e && String(`${e.firstName || ""}${e.lastName || ""}`).trim())
-    .map((e) => ({ name: `${e.firstName || ""} ${e.lastName || ""}`.trim(), phone: String(e.phone || "").trim(), phone2: String(e.phone2 || "").trim(), email: String(e.email || "").trim(), active: !e.exitDate && !/terminat|exit|former/i.test(String(e.status || "")) }));
+    .map((e) => ({ id: e.id, title: String(e.jobTitle || e.position || "").trim(), name: `${e.firstName || ""} ${e.lastName || ""}`.trim(), phone: String(e.phone || "").trim(), phone2: String(e.phone2 || "").trim(), email: String(e.email || "").trim(), active: !e.exitDate && !/terminat|exit|former/i.test(String(e.status || "")) }));
 }
 function staffContactFor(name) {
   if (!nameTokens(name).length) return null;
@@ -126,4 +126,32 @@ export function sigContactLines(s) {
 // The configured signatory record for a person, if they are one.
 export function signatoryFor(name) {
   return name ? ALL_SIGNATORIES.find((x) => x && samePerson(x.name, name)) || null : null;
+}
+
+// The person behind a workflow stamp ({ by: empId, name, role, at }) as they
+// sign a document: an approved signatory (with their signature image) when
+// they are one, otherwise their employee record (name + job title). A shared
+// HR & Admin login that isn't a named person signs as the company's approved
+// signatory.
+const ROLE_TITLES = { admin: "HR & Admin", hr: "HR & Admin", finance: "Finance Officer", staff: "Staff" };
+const titleCase = (n) => (n && n === n.toUpperCase() ? n.toLowerCase().replace(/\b([a-z])/g, (m) => m.toUpperCase()) : n);
+export function personFor(stamp, { fallbackToSignatory = false } = {}) {
+  if (!stamp || !(stamp.name || stamp.by)) return null;
+  const emp = (stamp.by && STAFF_CONTACTS.find((x) => x.id === stamp.by)) || staffContactFor(stamp.name) || null;
+  const sig = signatoryFor(stamp.name) || (emp && signatoryFor(emp.name)) || null;
+  if (sig) return { ...sig, signature: isSigImage(sig.signature) ? sig.signature : null, at: stamp.at, role: stamp.role, isSignatory: true };
+  if (emp) return { name: titleCase(emp.name), title: emp.title || ROLE_TITLES[stamp.role] || "", signature: null, at: stamp.at, role: stamp.role, isSignatory: false };
+  if (fallbackToSignatory && ALL_SIGNATORIES.length) {
+    const s0 = SIGNATORIES[0] || ALL_SIGNATORIES[0];
+    return { ...s0, signature: isSigImage(s0.signature) ? s0.signature : null, at: stamp.at, role: stamp.role, isSignatory: true };
+  }
+  return { name: stamp.name || "—", title: ROLE_TITLES[stamp.role] || "", signature: null, at: stamp.at, role: stamp.role, isSignatory: false };
+}
+// Quotations a Finance Officer (or anyone other than HR & Admin) initiated are
+// signed twice: "Prepared by" (the initiator) and "Approved by" (the HR & Admin
+// approver). Returns null for HR & Admin's own quotations (single signatory).
+export function quoteSignatures(q) {
+  const ini = q && q.initiatedBy;
+  if (!ini || ["admin", "hr"].includes(ini.role)) return null;
+  return { preparer: personFor(ini), approver: q.approval ? personFor(q.approval, { fallbackToSignatory: true }) : null };
 }
