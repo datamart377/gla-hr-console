@@ -130,17 +130,17 @@ export function signatoryFor(name) {
 
 // The person behind a workflow stamp ({ by: empId, name, role, at }) as they
 // sign a document: an approved signatory (with their signature image) when
-// they are one, otherwise their employee record (name + job title). A shared
-// HR & Admin login that isn't a named person signs as the company's approved
-// signatory.
+// they are one, otherwise their employee record (name + job title). With
+// signatoryOnly, anyone who isn't an approved signatory (e.g. the shared
+// HR / Admin login) signs as the company's approved signatory.
 const ROLE_TITLES = { admin: "HR & Admin", hr: "HR & Admin", finance: "Finance Officer", staff: "Staff" };
 const titleCase = (n) => (n && n === n.toUpperCase() ? n.toLowerCase().replace(/\b([a-z])/g, (m) => m.toUpperCase()) : n);
-export function personFor(stamp, { fallbackToSignatory = false } = {}) {
+export function personFor(stamp, { fallbackToSignatory = false, signatoryOnly = false } = {}) {
   if (!stamp || !(stamp.name || stamp.by)) return null;
   const emp = (stamp.by && STAFF_CONTACTS.find((x) => x.id === stamp.by)) || staffContactFor(stamp.name) || null;
   const sig = signatoryFor(stamp.name) || (emp && signatoryFor(emp.name)) || null;
   if (sig) return { ...sig, signature: isSigImage(sig.signature) ? sig.signature : null, at: stamp.at, role: stamp.role, isSignatory: true };
-  if (emp) return { name: titleCase(emp.name), title: emp.title || ROLE_TITLES[stamp.role] || "", signature: null, at: stamp.at, role: stamp.role, isSignatory: false };
+  if (emp && !signatoryOnly) return { name: titleCase(emp.name), title: emp.title || ROLE_TITLES[stamp.role] || "", signature: null, at: stamp.at, role: stamp.role, isSignatory: false };
   if (fallbackToSignatory && ALL_SIGNATORIES.length) {
     const s0 = SIGNATORIES[0] || ALL_SIGNATORIES[0];
     return { ...s0, signature: isSigImage(s0.signature) ? s0.signature : null, at: stamp.at, role: stamp.role, isSignatory: true };
@@ -153,5 +153,8 @@ export function personFor(stamp, { fallbackToSignatory = false } = {}) {
 export function quoteSignatures(q) {
   const ini = q && q.initiatedBy;
   if (!ini || ["admin", "hr"].includes(ini.role)) return null;
-  return { preparer: personFor(ini), approver: q.approval ? personFor(q.approval, { fallbackToSignatory: true }) : null };
+  // "Approved by (HR & Admin)" is always signed by the HR & Admin approved
+  // signatory (signature & stamp) — the approver if they are one, otherwise the
+  // company's approved signatory — never by another staff member's name.
+  return { preparer: personFor(ini), approver: q.approval ? personFor(q.approval, { fallbackToSignatory: true, signatoryOnly: true }) : null };
 }
