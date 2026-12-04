@@ -519,6 +519,8 @@ export function downloadRequisitionVoucherPdf(req, opts = {}) {
     [{ content: "Payee", styles: kcell }, req.requesterName || "—", { content: "Designation", styles: kcell }, req.designation || "—"],
     [{ content: "Department", styles: kcell }, req.department || "—", { content: "Station / Location", styles: kcell }, station],
     [{ content: "Purpose", styles: kcell }, { content: req.subject || "—", colSpan: 3 }],
+    ...(req.payment && req.payment.source ? [[{ content: "Source of funds", styles: kcell }, { content: `${req.payment.source}${req.payment.reference ? ` — ${req.payment.reference}` : ""}`, styles: { fontStyle: "bold", textColor: INK } },
+      { content: "Date paid", styles: kcell }, voDate(req.payment.at)]] : []),
   ];
   const keyW = 96, valW = (pageW - MARGIN * 2 - keyW * 2) / 2;
   y = runTable(doc, {
@@ -576,7 +578,9 @@ export function downloadRequisitionVoucherPdf(req, opts = {}) {
     { title: financeDirect ? "HR & Admin (sole approval)" : "HR & Admin (final)", name: req.admin ? req.admin.name : "—", signedText: req.admin ? req.admin.name : null, meta: req.admin ? "Approved " + voDate(req.admin.at) : "Pending" },
   ]);
   drawVoucherSignRow(doc, sy + 14, [
-    { title: "Paid by (Finance / Accounts)", name: "", meta: "Signature & date" },
+    req.payment && req.payment.byName
+      ? { title: "Paid by (Finance / Accounts)", name: req.payment.byName, meta: `Paid ${voDate(req.payment.at)}${req.payment.source ? ` · ${req.payment.source}` : ""}` }
+      : { title: "Paid by (Finance / Accounts)", name: "", meta: "Signature & date" },
     { title: "Received by (Payee)", name: req.requesterName || "", meta: "Signature & date" },
   ]);
 

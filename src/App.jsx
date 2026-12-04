@@ -2482,6 +2482,10 @@ function ReqDetail({ ctx, r, onClose }) {
   const [busy, setBusy] = useState(false);
   const [rejecting, setRejecting] = useState(false);
   const [note, setNote] = useState("");
+  // Closing as paid records where the money came from.
+  const [paying, setPaying] = useState(false);
+  const [fundSource, setFundSource] = useState("");
+  const [fundRef, setFundRef] = useState("");
   const total = reqTotal(r);
   const payable = reqPayable(r);
   const adjusted = reqAdjusted(r);
@@ -2530,7 +2534,13 @@ function ReqDetail({ ctx, r, onClose }) {
     } catch (e) { alert("Couldn't update the requisition.\n\n" + (e && e.message ? e.message : "")); setBusy(false); }
   };
   const approve = () => act(canL2 ? "approved" : "pending_admin", canL2 ? { approvedAmount: amtNum } : {});
-  const markPaid = () => { if (window.confirm(`Mark “${r.subject || r.id}” as paid and closed?\n\nThis records that the ${ugx(payable)} payment has been disbursed, and closes the requisition as a completed payment.`)) act("paid"); };
+  const markPaid = () => {
+    if (!fundSource) return alert("Select the source of funds for this payment.");
+    if (fundSource === "Other" && !fundRef.trim()) return alert("Describe the source of funds.");
+    if (window.confirm(`Mark “${r.subject || r.id}” as paid and closed?\n\nThis records that the ${ugx(payable)} payment was disbursed from: ${fundSource}${fundRef.trim() ? ` (${fundRef.trim()})` : ""}, and closes the requisition as a completed payment.`)) {
+      act("paid", { sourceOfFunds: fundSource, fundsReference: fundRef.trim() });
+    }
+  };
   const saveAdjust = () => { if (amtNum === total && r.approvedAmount == null) return alert("The amount is unchanged — nothing to adjust."); act("adjust", { approvedAmount: amtNum }); };
   const reject = () => { if (!note.trim()) return alert("Add a short reason for rejecting."); act("rejected"); };
   const diTh = { fontFamily: "var(--font-mono)", fontSize: 10, letterSpacing: ".04em", textTransform: "uppercase", color: "var(--text-2)", fontWeight: 600, padding: "8px 12px", textAlign: "left", borderBottom: "1px solid var(--border)", background: "var(--surface)" };
@@ -2544,7 +2554,9 @@ function ReqDetail({ ctx, r, onClose }) {
           ? <><Btn onClick={() => setRejecting(false)}>Back</Btn><Btn disabled={busy} onClick={reject} style={redBtn}><X size={15} />Confirm rejection</Btn></>
           : <><Btn onClick={() => setRejecting(true)} style={redBtn}><X size={15} />Reject</Btn><Btn disabled={busy} onClick={approve} style={greenBtn}><Check size={15} />{canL2 ? (amtNum !== total ? "Approve (adjusted)" : "Approve (final)") : "Approve"}</Btn></>
       ) : (
-        <>{canVoucher && <Btn onClick={printVoucher}><Printer size={15} />Print payment voucher</Btn>}{canSettle && <Btn disabled={busy} variant="primary" onClick={markPaid} style={greenBtn}><Check size={15} />Mark as paid</Btn>}<Btn onClick={onClose}>Close</Btn></>
+        paying
+          ? <><Btn onClick={() => setPaying(false)}>Back</Btn><Btn disabled={busy || !fundSource} variant="primary" onClick={markPaid} style={greenBtn}><Check size={15} />Confirm paid</Btn></>
+          : <>{canVoucher && <Btn onClick={printVoucher}><Printer size={15} />Print payment voucher</Btn>}{canSettle && <Btn disabled={busy} variant="primary" onClick={() => setPaying(true)} style={greenBtn}><Check size={15} />Mark as paid</Btn>}<Btn onClick={onClose}>Close</Btn></>
       )}>
       <div style={{ display: "grid", gridTemplateColumns: isMobile ? "1fr" : "minmax(0,1fr) 280px", gap: 18 }}>
         <div style={{ display: "flex", flexDirection: "column", gap: 14, minWidth: 0 }}>
@@ -2609,6 +2621,22 @@ function ReqDetail({ ctx, r, onClose }) {
               </div>
               {attachments.some((d) => !d.dataUrl) && <div style={{ fontSize: 11, color: "var(--muted)", marginTop: 6 }}>Loading attachments…</div>}
             </div>
+          )}
+          {paying && (
+            <div style={{ border: "1px solid var(--success)", borderRadius: 10, padding: "12px 14px", background: "var(--success-dim)" }}>
+              <div style={{ fontWeight: 700, fontSize: 13, marginBottom: 8 }}>Close as paid — {ugx(payable)}</div>
+              <div style={{ display: "grid", gridTemplateColumns: isMobile ? "1fr" : "1fr 1fr", gap: 12 }}>
+                <Field label="Source of funds" required>
+                  <Select value={fundSource} onChange={(e) => setFundSource(e.target.value)} options={[{ value: "", label: "— select source —" }, ...REQ_FUND_SOURCES.map((x) => ({ value: x, label: x }))]} />
+                </Field>
+                <Field label={fundSource === "Other" ? "Describe the source" : "Account / reference"} required={fundSource === "Other"} hint="e.g. bank & account, cheque no., mobile money number or transaction ID">
+                  <Input value={fundRef} onChange={(e) => setFundRef(e.target.value)} placeholder={fundSource === "Bank transfer" ? "e.g. Stanbic 9030…, ref TT12345" : fundSource === "Cheque" ? "Cheque no." : fundSource === "Mobile money" ? "Number / transaction ID" : ""} />
+                </Field>
+              </div>
+            </div>
+          )}
+          {r.status === "paid" && r.payment && (r.payment.source || r.payment.byName) && (
+            <ReqInfo label="Payment" value={<span>Paid {r.payment.at ? reqDate(r.payment.at) : ""}{r.payment.byName ? ` by ${r.payment.byName}` : ""}{r.payment.source ? <> · Source of funds: <b>{r.payment.source}</b>{r.payment.reference ? ` (${r.payment.reference})` : ""}</> : ""}</span>} />
           )}
           {rejecting && <Field label="Reason for rejection" required><textarea value={note} onChange={(e) => setNote(e.target.value)} rows={2} style={{ ...controlStyle, minHeight: 60 }} placeholder="Explain why this is being returned" /></Field>}
           {canAct && !rejecting && <Field label="Approval note (optional)"><Input value={note} onChange={(e) => setNote(e.target.value)} placeholder="Add a note for the record" /></Field>}
@@ -7739,6 +7767,9 @@ function QuotationPreview({ ctx, q: raw }) {
     </Modal>
   );
 }
+
+// Where a requisition payment is disbursed from (asked when closing it as paid).
+const REQ_FUND_SOURCES = ["Petty cash", "Cash at hand", "Bank transfer", "Cheque", "Mobile money", "Client advance", "Other"];
 
 function PurchaseOrders({ ctx }) {
   const { store, setModal } = ctx;

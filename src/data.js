@@ -835,7 +835,7 @@ export function normalizeRequisition(r = {}) {
     approvedAmount: r.approvedAmount != null ? Number(r.approvedAmount) : null,  // HR & Admin may adjust the payable amount
     adjustment: r.adjustment || null,      // { by, byName, at, from, to, reason } — set when the amount is changed
     rejection: r.rejection || null,        // { by, byName, at, reason, stage }
-    payment: r.payment || null,            // { by, byName, at } — set by Finance when closed as paid
+    payment: r.payment || null,            // { by, byName, at, source, reference } — set when closed as paid (source of funds required)
   };
 }
 // The amount actually payable: the HR & Admin-approved figure if set, else the

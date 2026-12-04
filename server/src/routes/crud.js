@@ -528,10 +528,15 @@ async function updateRequisition(req, res, next) {
       };
     } else if (isMgmt(req) && rec.status === "approved" && target === "paid") {
       // Finance / management close out an approved requisition as a completed
-      // payment once it has been disbursed.
+      // payment once it has been disbursed — recording the source of funds.
+      const source = String(body.sourceOfFunds || "").trim().slice(0, 80);
+      const reference = String(body.fundsReference || "").trim().slice(0, 160);
+      if (!source) return res.status(400).json({ error: "Enter the source of funds for this payment." });
+      if (/^other$/i.test(source) && !reference) return res.status(400).json({ error: "Describe the source of funds." });
+      const srcText = `${source}${reference ? ` (${reference})` : ""}`;
       patch = {
-        status: "paid", payment: { by: empId, byName: name, at: now },
-        updatedAt: now, history: hist("marked_paid", note || "Payment disbursed — requisition closed."),
+        status: "paid", payment: { by: empId, byName: name, at: now, source, reference },
+        updatedAt: now, history: hist("marked_paid", `Payment disbursed — source of funds: ${srcText}.${note ? " " + note : ""}`),
       };
     }
     if (!patch) return res.status(403).json({ error: "You can't make that change to this requisition." });
