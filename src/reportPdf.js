@@ -170,7 +170,12 @@ function drawSignOffColumns(doc, sy, cols) {
     doc.text(c.heading, x, sy);
     const p = c.person;
     if (p && p.signature && c.showImage !== false) {
-      drawSigImage(doc, p.signature, x + Math.min(lineW, 170) / 2, sy + 64, Math.min(lineW, 170), 56);
+      // Left-aligned over the name, like the electronic signature in the other column.
+      try {
+        const ip = doc.getImageProperties(p.signature); const ratio = ip.width / ip.height || 1.8;
+        let h = 58, w = h * ratio; if (w > Math.min(lineW, 180)) { w = Math.min(lineW, 180); h = w / ratio; }
+        doc.addImage(p.signature, /jpe?g/i.test(ip.fileType || "") ? "JPEG" : "PNG", x, sy + 64 - h, w, h);
+      } catch (e) { /* a bad image never blocks the document */ }
     } else if (p) {
       doc.setFont(FONT, "bolditalic"); doc.setFontSize(14); doc.setTextColor(...BRAND);
       doc.text(String(p.name || ""), x + 2, sy + 50);
@@ -575,7 +580,7 @@ export function downloadRequisitionVoucherPdf(req, opts = {}) {
   sy = drawVoucherSignRow(doc, sy, [
     { title: "Requested by", name: req.requesterName || "—", meta: "Submitted " + voDate(req.createdAt) },
     ...(financeDirect ? [] : [{ title: "Supervisor (1st level)", name: req.supervisor ? req.supervisor.name : "—", signedText: req.supervisor ? req.supervisor.name : null, meta: req.supervisor ? "Approved " + voDate(req.supervisor.at) : "Pending" }]),
-    { title: financeDirect ? "HR & Admin (sole approval)" : "HR & Admin (final)", name: req.admin ? req.admin.name : "—", signedText: req.admin ? req.admin.name : null, meta: req.admin ? "Approved " + voDate(req.admin.at) : "Pending" },
+    { title: financeDirect ? "Approved by" : "Approved by (final)", name: req.admin ? req.admin.name : "—", signedText: req.admin ? req.admin.name : null, meta: req.admin ? "Approved " + voDate(req.admin.at) : "Pending" },
   ]);
   drawVoucherSignRow(doc, sy + 14, [
     req.payment && req.payment.byName
@@ -676,7 +681,7 @@ export function downloadQuotationPdf(q) {
     if (sy + 150 > pageH - 44) { doc.addPage(); guard(doc, doc.getNumberOfPages()); sy = drawLetterhead(doc) + 26; }
     drawSignOffColumns(doc, sy, [
       { heading: "Prepared by", person: qSigs.preparer, dateLabel: "Initiated", eNote: "Initiated electronically in IHRSM" },
-      { heading: "Approved by (HR & Admin)", person: draft ? null : qSigs.approver, dateLabel: "Approved", eNote: "Approved electronically in IHRSM",
+      { heading: "Approved by", person: draft ? null : qSigs.approver, dateLabel: "Approved", eNote: "Approved electronically in IHRSM",
         pendingText: q.status === "pending_approval" ? "Awaiting HR & Admin approval" : "Not yet submitted for approval" },
     ]);
   }
@@ -954,7 +959,7 @@ export function downloadPurchaseOrderPdf(po, opts = {}) {
   const approved = !po.status || po.status === "issued";
   let y = drawLetterhead(doc);
   drawTopRightQR(doc, qrText);
-  const approvedLine = approved && po.approval && po.approval.name ? [`Approved by ${po.approval.name} (HR & Admin) · ${voDate(po.approval.at)}`] : [];
+  const approvedLine = approved && po.approval && po.approval.name ? [`Approved by ${po.approval.name} · ${voDate(po.approval.at)}`] : [];
   y = drawTitleBlock(doc, y, { eyebrow: "Procurement", title: approved ? "PURCHASE ORDER" : "PURCHASE ORDER — DRAFT", subtitle: null, meta: approvedLine, reference });
   if (!approved) {
     const msg = po.status === "rejected"

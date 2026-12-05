@@ -6741,7 +6741,7 @@ function excelQuote(ctx, raw) {
       `Amount in words: ${poAmountWords(t.grand)} ${QUOTE_CURRENCY_WORDS[cur] || cur} only`,
       ...(() => { const qs = quoteSignatures(q); if (!qs) return [];
         const who = (p, label) => p ? `${label}: ${p.name}${p.title ? ` (${p.title})` : ""}${p.at ? ` · ${fmtDate(String(p.at).slice(0, 10))}` : ""}` : `${label}: pending HR & Admin approval`;
-        return [who(qs.preparer, "Prepared by"), who(quoteIsDraft(q) ? null : qs.approver, "Approved by (HR & Admin)")]; })(),
+        return [who(qs.preparer, "Prepared by"), who(quoteIsDraft(q) ? null : qs.approver, "Approved by")]; })(),
     ],
     columns: [
       { header: "No", width: 5 }, { header: "Description & Specification", width: 48, wrap: true }, { header: "Item", width: 8 }, { header: "Qty", width: 7 },
@@ -7733,7 +7733,7 @@ function QuotationPreview({ ctx, q: raw }) {
           <div style={{ marginTop: 24, display: "grid", gridTemplateColumns: "1fr 1fr", gap: 24 }}>
             {[
               { heading: "Prepared by", p: qSigs.preparer, label: "Initiated", note: "Initiated electronically in IHRSM" },
-              { heading: "Approved by (HR & Admin)", p: quoteIsDraft(q) ? null : qSigs.approver, label: "Approved", note: "Approved electronically in IHRSM",
+              { heading: "Approved by", p: quoteIsDraft(q) ? null : qSigs.approver, label: "Approved", note: "Approved electronically in IHRSM",
                 pending: q.status === "pending_approval" ? "Awaiting HR & Admin approval" : "Not yet submitted for approval" },
             ].map((c) => (
               <div key={c.heading}>
