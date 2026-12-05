@@ -180,7 +180,7 @@ function drawSignOffColumns(doc, sy, cols) {
       doc.setFont(FONT, "bolditalic"); doc.setFontSize(14); doc.setTextColor(...BRAND);
       doc.text(String(p.name || ""), x + 2, sy + 50);
       doc.setFont(FONT, "italic"); doc.setFontSize(7.5); doc.setTextColor(...MUTED);
-      doc.text(c.eNote || "Signed electronically in IHRSM", x + 2, sy + 61);
+      doc.text(c.eNote || "Signed electronically", x + 2, sy + 61);
     } else {
       doc.setFont(FONT, "italic"); doc.setFontSize(9); doc.setTextColor(...MUTED);
       doc.text(c.pendingText || "Pending", x + 2, sy + 52);
@@ -680,8 +680,8 @@ export function downloadQuotationPdf(q) {
     let sy = y + 30;
     if (sy + 150 > pageH - 44) { doc.addPage(); guard(doc, doc.getNumberOfPages()); sy = drawLetterhead(doc) + 26; }
     drawSignOffColumns(doc, sy, [
-      { heading: "Prepared by", person: qSigs.preparer, dateLabel: "Initiated", eNote: "Initiated electronically in IHRSM" },
-      { heading: "Approved by", person: draft ? null : qSigs.approver, dateLabel: "Approved", eNote: "Approved electronically in IHRSM",
+      { heading: "Prepared by", person: qSigs.preparer, dateLabel: "Initiated", eNote: "Initiated electronically" },
+      { heading: "Approved by", person: draft ? null : qSigs.approver, dateLabel: "Approved", eNote: "Approved electronically",
         pendingText: q.status === "pending_approval" ? "Awaiting HR & Admin approval" : "Not yet submitted for approval" },
     ]);
   }

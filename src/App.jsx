@@ -7732,8 +7732,8 @@ function QuotationPreview({ ctx, q: raw }) {
         {qSigs && (
           <div style={{ marginTop: 24, display: "grid", gridTemplateColumns: "1fr 1fr", gap: 24 }}>
             {[
-              { heading: "Prepared by", p: qSigs.preparer, label: "Initiated", note: "Initiated electronically in IHRSM" },
-              { heading: "Approved by", p: quoteIsDraft(q) ? null : qSigs.approver, label: "Approved", note: "Approved electronically in IHRSM",
+              { heading: "Prepared by", p: qSigs.preparer, label: "Initiated", note: "Initiated electronically" },
+              { heading: "Approved by", p: quoteIsDraft(q) ? null : qSigs.approver, label: "Approved", note: "Approved electronically",
                 pending: q.status === "pending_approval" ? "Awaiting HR & Admin approval" : "Not yet submitted for approval" },
             ].map((c) => (
               <div key={c.heading}>
