@@ -31,7 +31,9 @@ const sevRank = (s) => Math.max(0, SEVERITIES.indexOf(s));
 // Fixed detection thresholds (shown read-only on the Security page).
 export const RULES = {
   accountLockout: { failures: 5, windowMin: 15, lockMin: 15 },
-  ipFailures: { failures: 12, distinctAccounts: 4, windowMin: 15, blockMin: 60 },
+  // Generous because mobile networks share one address among many subscribers;
+  // each account still locks after 5 failures (accountLockout).
+  ipFailures: { failures: 30, distinctAccounts: 8, windowMin: 15, blockMin: 30 },
   probes: { count: 5, windowMin: 10, blockMin: 24 * 60 },
   attackPatterns: { count: 3, windowMin: 10, blockMin: 24 * 60 },
   badTokens: { count: 5, windowMin: 10, blockMin: 60 },

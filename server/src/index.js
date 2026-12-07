@@ -5,6 +5,7 @@ import cors from "cors";
 import compression from "compression";
 import morgan from "morgan";
 import rateLimit from "express-rate-limit";
+import jwt from "jsonwebtoken";
 import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
@@ -50,25 +51,45 @@ app.use(morgan(process.env.NODE_ENV === "production" ? "combined" : "dev"));
 app.use(idsMiddleware());
 app.use(express.json({ limit: "25mb" })); // room for requisition attachments (images/PDFs stored inline as data URLs)
 
-// Rate limits are keyed on the real client address and logged as security events.
-const limiter = (name, max, message) => rateLimit({
+// Rate limits, logged as security events.
+//
+// Mobile networks such as MTN Uganda put many subscribers behind one shared
+// public IPv4 address (carrier-grade NAT), so limits keyed only on the address
+// throttle every staff member on that network together. Signed-in requests are
+// therefore limited per USER; only anonymous traffic is limited per address.
+const signedInUser = (req) => {
+  const h = req.headers.authorization || "";
+  if (!h.startsWith("Bearer ")) return null;
+  try { const p = jwt.verify(h.slice(7), config.jwt.secret); return p && p.sub != null ? String(p.sub) : null; } catch { return null; }
+};
+const limiter = (name, max, message, keyGenerator, skip) => rateLimit({
   windowMs: 15 * 60 * 1000,
   max,
+  ...(skip ? { skip } : {}),
   standardHeaders: true,
   legacyHeaders: false,
-  keyGenerator: (req) => req.clientIp || clientIp(req),
+  keyGenerator: keyGenerator || ((req) => req.clientIp || clientIp(req)),
   handler: (req, res, _next, options) => {
     onRateLimited(req, name).catch(() => {});
     res.status(options.statusCode).json(message);
   },
 });
+const ipKey = (req) => req.clientIp || clientIp(req);
+const bodyEmail = (req) => String((req.body && req.body.email) || "").trim().toLowerCase().slice(0, 120);
 
-// Throttle abuse: 300 requests / 15 min per IP across the API.
-app.use("/api", limiter("api", 300, { error: "Too many requests — please slow down and try again shortly." }));
-// Stricter limiter for auth to blunt brute-force attempts.
-app.use("/api/auth/login", limiter("sign-in", 20, { error: "Too many sign-in attempts — please wait a few minutes." }));
-// Limit password-reset requests to blunt abuse / email flooding.
-app.use("/api/auth/forgot-password", limiter("password-reset", 5, { error: "Too many reset requests — please wait a few minutes." }));
+// Signed-in users: 2,000 requests / 15 min each (one screen refresh loads ~25
+// lists). Anonymous traffic: 600 / 15 min per address.
+app.use("/api", (req, res, next) => { req._rlUser = signedInUser(req); next(); });
+app.use("/api", limiter("api-user", 2000, { error: "Too many requests — please slow down and try again shortly." },
+  (req) => `u:${req._rlUser}`, (req) => !req._rlUser));
+app.use("/api", limiter("api", 600, { error: "Too many requests — please slow down and try again shortly." }, ipKey, (req) => !!req._rlUser));
+// Sign-in: per address + account (one person's typos can't lock out everyone
+// on a shared mobile address), with a looser ceiling per address. Individual
+// accounts also lock after repeated failures (security/ids.js).
+app.use("/api/auth/login", limiter("sign-in", 20, { error: "Too many sign-in attempts — please wait a few minutes." }, (req) => `${ipKey(req)}|${bodyEmail(req)}`));
+app.use("/api/auth/login", limiter("sign-in-network", 120, { error: "Too many sign-in attempts from your network — please wait a few minutes." }, ipKey));
+// Limit password-reset requests (per address + account) to blunt email flooding.
+app.use("/api/auth/forgot-password", limiter("password-reset", 5, { error: "Too many reset requests — please wait a few minutes." }, (req) => `${ipKey(req)}|${bodyEmail(req)}`));
 
 // ---- Health check ----
 app.get("/api/health", async (req, res) => {
