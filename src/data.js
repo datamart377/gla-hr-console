@@ -12,6 +12,10 @@
 
 const _now = new Date();
 export const TODAY = `${_now.getFullYear()}-${String(_now.getMonth() + 1).padStart(2, "0")}-${String(_now.getDate()).padStart(2, "0")}`;
+// Today's local date right now. TODAY above is fixed when the app loads, so a
+// page left open overnight compares against this to detect a new day.
+export const localYmd = (d = new Date()) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
+export const isNewDay = () => localYmd() !== TODAY;
 
 export const DEPARTMENTS = [
   "Power Systems", "HVAC & Refrigeration", "Electrical Installation",

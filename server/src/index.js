@@ -91,6 +91,9 @@ app.use("/api/auth/login", limiter("sign-in-network", 120, { error: "Too many si
 // Limit password-reset requests (per address + account) to blunt email flooding.
 app.use("/api/auth/forgot-password", limiter("password-reset", 5, { error: "Too many reset requests — please wait a few minutes." }, (req) => `${ipKey(req)}|${bodyEmail(req)}`));
 
+// API answers are live data: never let a browser, phone or proxy cache them.
+app.use("/api", (req, res, next) => { res.setHeader("Cache-Control", "no-store"); next(); });
+
 // ---- Health check ----
 app.get("/api/health", async (req, res) => {
   try {

@@ -24,7 +24,7 @@ import {
   tenancyMetaApi, tenancyPropertiesApi, tenancyTenantsApi, tenancyLeasesApi, tenancyPaymentsApi, tenancyChargesApi, tenancyMaintenanceApi,
 } from "./api/client.js";
 import {
-  data, TODAY, UNIT_TYPES, RENT_CYCLES, PAY_METHODS, PAY_KINDS, MAINT_PRIORITIES, MAINT_STATUSES, cycleLabel, addMonthsISO, normalizeLease, leaseStatus, nextReceiptNo, nextTenancyId, normalizeClient, CLIENT_STATUSES, CLIENT_CATEGORIES, sameClientName, clientOfQuote, DEPARTMENTS, deptList, positionsFor, CONTRACT_TYPES, EMP_STATUSES, EXIT_TYPES, isExited, serviceLabel, statutoryNotice, payrollEmployee, SITES, LEAVE_TYPES, LEAVE_COLORS,
+  data, TODAY, isNewDay, UNIT_TYPES, RENT_CYCLES, PAY_METHODS, PAY_KINDS, MAINT_PRIORITIES, MAINT_STATUSES, cycleLabel, addMonthsISO, normalizeLease, leaseStatus, nextReceiptNo, nextTenancyId, normalizeClient, CLIENT_STATUSES, CLIENT_CATEGORIES, sameClientName, clientOfQuote, DEPARTMENTS, deptList, positionsFor, CONTRACT_TYPES, EMP_STATUSES, EXIT_TYPES, isExited, serviceLabel, statutoryNotice, payrollEmployee, SITES, LEAVE_TYPES, LEAVE_COLORS,
   APPRAISAL_METRICS, MARITAL_STATUSES, TERMS_TYPES, REPEATER_SCHEMAS,
   quoteIsDraft, quoteRef, normalizeCreditNote, normalizeCreditNoteLine, creditNoteTotals, nextCreditNoteNo, creditNoteStatusLabel, creditNoteStatusTone, derivePayslip, deriveLeaveBalance, appraisalOverall, workingDaysBetween, normalizeEmployee,
   deriveSupplier, resolveScheduleLine, SUPPLIER_CATEGORIES, SUPPLIER_STATUSES, SUPPLIER_WHT_RATE, SUPPLIER_VAT_RATE,
@@ -412,6 +412,30 @@ export default function App() {
         setLoading(false);
       }
     })();
+  }, []);
+
+  // A new day starts fresh. The app fixes "today" when it loads and keeps the
+  // lists it fetched, so a phone left with the app open overnight would show
+  // yesterday's clock-ins and old sites. When the date has changed, reload the
+  // whole app (new "today", fresh data, latest version) — checked when the app
+  // comes back to the screen and every minute while it's open with no form up.
+  // Coming back after 10+ minutes on the same day refreshes the data.
+  const modalRef = useRef(null);
+  modalRef.current = modal;
+  useEffect(() => {
+    let hiddenAt = 0;
+    const signedIn = () => !isLive || !!(authApi.token && authApi.token());
+    const rolloverReload = () => { if (isNewDay()) { window.location.reload(); return true; } return false; };
+    const onShow = () => {
+      if (document.visibilityState === "hidden") { hiddenAt = Date.now(); return; }
+      if (rolloverReload()) return;
+      if (hiddenAt && Date.now() - hiddenAt > 10 * 60 * 1000 && signedIn() && !modalRef.current) { hiddenAt = 0; reload().catch(() => {}); }
+    };
+    const timer = setInterval(() => { if (document.visibilityState === "visible" && !modalRef.current) rolloverReload(); }, 60 * 1000);
+    document.addEventListener("visibilitychange", onShow);
+    window.addEventListener("pageshow", onShow);
+    window.addEventListener("focus", onShow);
+    return () => { clearInterval(timer); document.removeEventListener("visibilitychange", onShow); window.removeEventListener("pageshow", onShow); window.removeEventListener("focus", onShow); };
   }, []);
 
   const empById = (id) => store.employees.find((e) => e.id === id);
@@ -4772,6 +4796,9 @@ function PhotoViewer({ photo, emp, rec, onClose }) {
 
 function ClockInModal({ ctx, empId }) {
   const emp = ctx.empById(empId);
+  // Clock in against today's data: a new day reloads the app; otherwise fetch
+  // the latest clock-ins and sites while the GPS fix is being taken.
+  useEffect(() => { if (isNewDay()) { window.location.reload(); return; } ctx.reload().catch(() => {}); }, []);
   const [phase, setPhase] = useState("geo"); // geo | locating | located | error
   const [pos, setPos] = useState(null);
   const [match, setMatch] = useState(null);

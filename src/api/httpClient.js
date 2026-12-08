@@ -45,6 +45,7 @@ async function request(method, path, body) {
   const res = await fetch(`${API_BASE}${path}`, {
     method,
     headers,
+    cache: "no-store", // always live data — never a browser-cached copy
     body: body != null ? JSON.stringify(body) : undefined,
   });
   if (res.status === 204) return null;
