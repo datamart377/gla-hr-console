@@ -758,7 +758,7 @@ export const positionsFor = (name) => ((data.settings?.departments || []).find((
    flagged isSupervisor; HR & Admin are the hr/admin roles. */
 export const REQ_STATUSES = ["draft", "pending_supervisor", "pending_admin", "approved", "paid", "rejected"];
 export const reqStatusLabel = (s) => ({
-  draft: "Draft", pending_supervisor: "Awaiting Supervisor", pending_admin: "Awaiting HR & Admin",
+  draft: "Draft", pending_supervisor: "Awaiting Finance", pending_admin: "Awaiting HR & Admin",
   approved: "Approved", paid: "Paid", rejected: "Rejected",
 }[s] || s);
 export const reqStatusTone = (s) => ({
@@ -767,11 +767,11 @@ export const reqStatusTone = (s) => ({
 export const reqTotal = (r) => (r?.lineItems || []).reduce((a, li) => a + (Number(li.qty) || 0) * (Number(li.rate) || 0), 0);
 // Approval workflow stages (drives the workflow map). "rejected" is an off-path terminal state.
 export const REQ_STAGES = [
-  { key: "submitted", label: "Submitted", who: "Requesting staff", desc: "Composes the fund request and attaches supporting documents." },
-  { key: "supervisor", label: "Supervisor approval", who: "Supervisor", desc: "First-level field review and approval." },
-  { key: "admin", label: "HR & Admin approval", who: "HR & Admin", desc: "Final approval of the request." },
-  { key: "approved", label: "Approved", who: "Finance / Accounts", desc: "Request approved — ready for disbursement." },
-  { key: "paid", label: "Paid", who: "Finance / Accounts", desc: "Payment disbursed and the requisition closed." },
+  { key: "submitted", label: "Submitted", who: "Initiator", desc: "Composes the fund request and attaches supporting documents." },
+  { key: "supervisor", label: "Finance approval", who: "Finance Officer", desc: "First approval, with a comment." },
+  { key: "admin", label: "HR & Admin approval", who: "HR & Admin", desc: "May change the amount, then approves with a comment. The amount is then locked." },
+  { key: "approved", label: "Payment", who: "Finance Officer", desc: "Pays the approved amount and records the source of funds." },
+  { key: "paid", label: "Paid", who: "Finance Officer", desc: "Requisition closed — final, no further changes." },
 ];
 // Index into REQ_STAGES for a status (how far it has progressed). -1 => rejected.
 export const reqStageIndex = (status) => ({ draft: 0, pending_supervisor: 1, pending_admin: 2, approved: 3, paid: 4, rejected: -1 }[status] ?? 0);

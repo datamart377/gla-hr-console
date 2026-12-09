@@ -15,6 +15,7 @@ import { Router } from "express";
 import { query } from "../db.js";
 import { requireAuth } from "../middleware/auth.js";
 import { audit, onRecordDeleted } from "../security/ids.js";
+import { sendEventMail } from "../email.js";
 import { roleById as defaultRoleById } from "../data.js";
 
 const rowToRecord = (r) => ({ ...r.doc, id: r.id });
@@ -484,6 +485,23 @@ async function clientNameTaken(name, exceptId) {
 // ---- Requisitions: dedicated create + approval-transition handlers ---------
 // Ownership and approval state are stamped server-side, never trusted from the
 // client, so no one can self-approve or forge another person's request.
+// Is there an active Finance Officer other than this employee? (Used so a
+// Finance Officer's own request is first approved by a colleague.)
+async function otherFinanceOfficers(empId) {
+  const { rows } = await query(
+    `SELECT count(*)::int AS n FROM users u LEFT JOIN employees e ON e.id = u.emp_id
+      WHERE u.role = 'finance' AND COALESCE(u.emp_id, '') <> COALESCE($1, '')
+        AND COALESCE(e.doc->>'status', '') <> 'Terminated'`, [empId || ""]);
+  return rows[0].n > 0;
+}
+const REQ_ROLE_LABEL = { admin: "Administrator", hr: "HR & Admin", finance: "Finance Officer", staff: "Staff" };
+// Best-effort email to the requisition's initiator; never blocks the action.
+function notifyInitiator(rec, data) {
+  if (!rec || !rec.requesterId) return;
+  sendEventMail({ type: "requisition_update", empId: rec.requesterId, data: { ref: rec.id, subject: rec.subject || "", ...data } })
+    .catch((e) => console.error("requisition notify failed:", e && e.message ? e.message : e));
+}
+
 async function createRequisition(req, res, next) {
   try {
     const empId = req.user.empId;
@@ -491,8 +509,10 @@ async function createRequisition(req, res, next) {
     const emp = await query(`SELECT doc FROM employees WHERE id = $1`, [empId]);
     const e = (emp.rows[0] && emp.rows[0].doc) || {};
     const now = new Date().toISOString();
-    // Finance Officers' requisitions have ONE approval level: straight to HR & Admin.
-    const financeDirect = req.user.role === "finance";
+    // Workflow: Initiator → Finance (first approval) → HR & Admin → Finance (payment).
+    // A Finance Officer's own request is first approved by ANOTHER Finance
+    // Officer; only when there is no other one does it go straight to HR & Admin.
+    const financeDirect = req.user.role === "finance" && !(await otherFinanceOfficers(empId));
     const status = body.status === "draft" ? "draft" : (financeDirect ? "pending_admin" : "pending_supervisor");
     const requesterName = body.requesterName || `${e.firstName || ""} ${e.lastName || ""}`.trim();
     const doc = {
@@ -506,11 +526,12 @@ async function createRequisition(req, res, next) {
       currency: body.currency || "UGX",
       lineItems: Array.isArray(body.lineItems) ? body.lineItems.map((li) => ({ description: li.description || "", qty: Number(li.qty) || 0, rate: Number(li.rate) || 0 })) : [],
       documents: Array.isArray(body.documents) ? body.documents.slice(0, 12).map((d) => ({ name: String(d.name || "file"), size: Number(d.size) || 0, type: String(d.type || ""), dataUrl: typeof d.dataUrl === "string" ? d.dataUrl : "" })) : [],
-      supervisorIds: financeDirect ? [] : (Array.isArray(e.supervisorIds) ? e.supervisorIds : []),   // approver pool from the requester's profile (authoritative)
-      route: financeDirect ? "finance_direct" : "standard",
+      supervisorIds: [],                  // first approval is by any Finance Officer (not a named pool)
+      route: financeDirect ? "finance_direct" : "finance_first",
+      originalAmount: (Array.isArray(body.lineItems) ? body.lineItems : []).reduce((a, li) => a + (Number(li.qty) || 0) * (Number(li.rate) || 0), 0),
       status,                             // draft, pending_supervisor, or pending_admin (Finance)
       supervisor: null, admin: null, rejection: null,
-      history: status !== "draft" ? [{ at: now, by: empId, byName: requesterName, action: "submitted", note: financeDirect ? "Finance request — sent straight to HR & Admin for final approval." : "" }] : [],
+      history: status !== "draft" ? [{ at: now, by: empId, byName: requesterName, role: "Initiator", action: "submitted", note: financeDirect ? "Finance request — no other Finance Officer to give first approval, so it goes straight to HR & Admin." : "" }] : [],
       createdAt: now, updatedAt: now,
     };
     const id = body.id || genId("requisitions");
@@ -533,65 +554,96 @@ async function updateRequisition(req, res, next) {
     const now = new Date().toISOString();
     const hrAdmin = isHrAdmin(req);
     const owner = rec.requesterId === empId;
-    const sup = await actorIsSupervisor(req);
-    const canSup = canSuperviseRec(rec, empId, sup);   // may give first-level approval on THIS request
+    const role = req.user.role;
+    const roleLabel = owner && !["pending_supervisor", "pending_admin", "approved"].includes(rec.status) ? "Initiator" : (REQ_ROLE_LABEL[role] || role || "");
+    // First approval: any Finance Officer except the person who raised it.
+    const canFin = role === "finance" && !owner;
     const target = body.status;
-    const note = String(body.note || (body.rejection && body.rejection.reason) || "").slice(0, 1000);
+    const note = String(body.note || (body.rejection && body.rejection.reason) || "").trim().slice(0, 1000);
     const editable = (b) => pick(b, ["subject", "narrative", "location", "lineItems", "documents", "currency"]);
-    const hist = (action, n) => [...(rec.history || []), { at: now, by: empId, byName: name, action, note: n != null ? n : (action === "submitted" ? "" : note) }];
+    const hist = (action, n, extra = {}) => [...(rec.history || []), { at: now, by: empId, byName: name, role: roleLabel, action, note: n != null ? n : (action === "submitted" ? "" : note), ...extra }];
     const reqdTotal = (rec.lineItems || []).reduce((a, li) => a + (Number(li.qty) || 0) * (Number(li.rate) || 0), 0);
     const parseAmt = (v) => { const x = Number(v); return Number.isFinite(x) && x >= 0 ? Math.round(x) : null; };
+    const needComment = () => res.status(400).json({ error: "A comment is required to approve or reject a requisition." });
+    let notice = null;   // in-app notice for the initiator
+    let mail = null;     // email to the initiator
+    let auditMsg = null;
 
     let patch = null;
     if (owner && rec.status === "draft" && (!target || target === "draft")) {
       patch = { ...editable(body), updatedAt: now };                                   // owner edits own draft
     } else if (owner && rec.status === "draft" && (target === "pending_supervisor" || target === "pending_admin")) {
-      // Owner submits a draft; Finance requests skip the supervisor stage.
-      const direct = rec.route === "finance_direct" || req.user.role === "finance";
-      patch = { ...editable(body), status: direct ? "pending_admin" : "pending_supervisor", ...(direct ? { route: "finance_direct", supervisorIds: [] } : {}), updatedAt: now, history: hist("submitted") };
-    } else if (canSup && rec.status === "pending_supervisor" && target === "pending_admin") {
-      patch = { status: "pending_admin", supervisor: { id: empId, name, at: now }, updatedAt: now, history: hist("supervisor_approved") };
-    } else if (canSup && rec.status === "pending_supervisor" && target === "rejected") {
-      patch = { status: "rejected", rejection: { by: empId, byName: name, at: now, reason: note, stage: "supervisor" }, updatedAt: now, history: hist("supervisor_rejected") };
+      // Owner submits a draft: first to Finance (or HR & Admin when a Finance
+      // Officer has no colleague to give the first approval).
+      const direct = role === "finance" && !(await otherFinanceOfficers(empId));
+      const merged = { ...rec, ...editable(body) };
+      const orig = (merged.lineItems || []).reduce((a, li) => a + (Number(li.qty) || 0) * (Number(li.rate) || 0), 0);
+      patch = { ...editable(body), status: direct ? "pending_admin" : "pending_supervisor", route: direct ? "finance_direct" : "finance_first", supervisorIds: [], originalAmount: orig, updatedAt: now, history: hist("submitted", "", { role: "Initiator" }) };
+    } else if (owner && target === "ack_notices") {
+      patch = { noticesSeenAt: now };                                                   // initiator has read their notices
+    } else if (canFin && rec.status === "pending_supervisor" && target === "pending_admin") {
+      if (!note) return needComment();
+      patch = { status: "pending_admin", supervisor: { id: empId, name, at: now, role: "Finance Officer" }, firstApproval: "finance", updatedAt: now, history: hist("finance_approved") };
+      auditMsg = `Requisition ${rec.id} approved by Finance (first approval)`;
+    } else if (canFin && rec.status === "pending_supervisor" && target === "rejected") {
+      if (!note) return needComment();
+      patch = { status: "rejected", rejection: { by: empId, byName: name, role: "Finance Officer", at: now, reason: note, stage: "finance" }, updatedAt: now, history: hist("finance_rejected") };
+      notice = { type: "rejected", text: `Rejected by ${name} (Finance Officer): ${note}` };
+      mail = { event: "rejected", stage: "Finance", by: name, role: "Finance Officer", comment: note };
+      auditMsg = `Requisition ${rec.id} rejected by Finance`;
     } else if (hrAdmin && rec.status === "pending_admin" && target === "approved") {
-      // HR & Admin may approve the full requested amount or adjust it down/up.
-      const amt = ("approvedAmount" in body) ? parseAmt(body.approvedAmount) : null;
-      const adjusted = amt != null && amt !== reqdTotal;
-      const n = adjusted ? `Amount adjusted from UGX ${reqdTotal.toLocaleString()} to UGX ${amt.toLocaleString()}${note ? " — " + note : ""}` : note;
+      // HR & Admin may change the requested amount, then approve. The comment is
+      // mandatory and, when the amount changed, must give the reason.
+      if (!note) return needComment();
+      const amtIn = ("approvedAmount" in body) ? parseAmt(body.approvedAmount) : reqdTotal;
+      if (amtIn == null) return res.status(400).json({ error: "Enter a valid approved amount." });
+      const orig = rec.originalAmount != null ? Number(rec.originalAmount) : reqdTotal;
+      const adjusted = amtIn !== orig;
+      const n = adjusted ? `Amount changed from UGX ${orig.toLocaleString()} to UGX ${amtIn.toLocaleString()} — ${note}` : note;
       patch = {
-        status: "approved", admin: { id: empId, name, at: now }, approvedAmount: amt,
-        adjustment: adjusted ? { by: empId, byName: name, at: now, from: reqdTotal, to: amt, reason: note } : (rec.adjustment || null),
-        updatedAt: now, history: hist("admin_approved", n),
+        status: "approved", admin: { id: empId, name, at: now, role: roleLabel }, approvedAmount: amtIn, originalAmount: orig, amountLocked: true,
+        adjustment: adjusted ? { by: empId, byName: name, at: now, from: orig, to: amtIn, reason: note } : null,
+        updatedAt: now, history: hist("admin_approved", n, adjusted ? { from: orig, to: amtIn } : {}),
       };
+      if (adjusted) {
+        notice = { type: "amount_changed", text: `Amount changed from UGX ${orig.toLocaleString()} to UGX ${amtIn.toLocaleString()} by ${name} (HR & Admin): ${note}` };
+        mail = { event: "amount_changed", by: name, role: "HR & Admin", comment: note, from: orig, to: amtIn };
+      }
+      auditMsg = `Requisition ${rec.id} approved by HR & Admin at UGX ${amtIn.toLocaleString()}${adjusted ? ` (changed from UGX ${orig.toLocaleString()})` : ""}`;
     } else if (hrAdmin && rec.status === "pending_admin" && target === "rejected") {
-      patch = { status: "rejected", rejection: { by: empId, byName: name, at: now, reason: note, stage: "admin" }, updatedAt: now, history: hist("admin_rejected") };
-    } else if (hrAdmin && rec.status === "approved" && target === "adjust") {
-      // HR & Admin correct the approved amount after the fact.
-      const amt = parseAmt(body.approvedAmount);
-      if (amt == null) return res.status(400).json({ error: "Provide a valid approved amount." });
-      const adjusted = amt !== reqdTotal;
-      patch = {
-        approvedAmount: amt,
-        adjustment: adjusted ? { by: empId, byName: name, at: now, from: reqdTotal, to: amt, reason: note } : null,
-        updatedAt: now, history: hist("amount_adjusted", `Approved amount set to UGX ${amt.toLocaleString()}${note ? " — " + note : ""}`),
-      };
-    } else if (isMgmt(req) && rec.status === "approved" && target === "paid") {
-      // Finance / management close out an approved requisition as a completed
-      // payment once it has been disbursed — recording the source of funds.
+      if (!note) return needComment();
+      patch = { status: "rejected", rejection: { by: empId, byName: name, role: roleLabel, at: now, reason: note, stage: "admin" }, updatedAt: now, history: hist("admin_rejected") };
+      notice = { type: "rejected", text: `Rejected by ${name} (HR & Admin): ${note}` };
+      mail = { event: "rejected", stage: "HR & Admin", by: name, role: "HR & Admin", comment: note };
+      auditMsg = `Requisition ${rec.id} rejected by HR & Admin`;
+    } else if (target === "adjust") {
+      return res.status(409).json({ error: "The amount is locked once HR & Admin have approved the requisition." });
+    } else if (role === "finance" && rec.status === "approved" && target === "paid") {
+      // Finance close out an approved requisition: they pay the approved amount
+      // (after any HR & Admin change) and must record the source of funds.
       const source = String(body.sourceOfFunds || "").trim().slice(0, 80);
       const reference = String(body.fundsReference || "").trim().slice(0, 160);
       if (!source) return res.status(400).json({ error: "Enter the source of funds for this payment." });
       if (/^other$/i.test(source) && !reference) return res.status(400).json({ error: "Describe the source of funds." });
+      const amount = rec.approvedAmount != null ? Number(rec.approvedAmount) : reqdTotal;
       const srcText = `${source}${reference ? ` (${reference})` : ""}`;
       patch = {
-        status: "paid", payment: { by: empId, byName: name, at: now, source, reference },
-        updatedAt: now, history: hist("marked_paid", `Payment disbursed — source of funds: ${srcText}.${note ? " " + note : ""}`),
+        status: "paid", payment: { by: empId, byName: name, role: "Finance Officer", at: now, source, reference, amount },
+        updatedAt: now, history: hist("marked_paid", `Paid UGX ${amount.toLocaleString()} — source of funds: ${srcText}.${note ? " " + note : ""}`),
       };
+      notice = { type: "paid", text: `Paid UGX ${amount.toLocaleString()} by ${name} (Finance Officer) — source of funds: ${srcText}` };
+      mail = { event: "paid", by: name, role: "Finance Officer", amount, source: srcText };
+      auditMsg = `Requisition ${rec.id} marked paid (UGX ${amount.toLocaleString()}, ${srcText})`;
+    } else if (rec.status === "paid") {
+      return res.status(409).json({ error: "This requisition is paid and closed — it can no longer be changed." });
     }
+    if (patch && notice) patch.notices = [...(Array.isArray(rec.notices) ? rec.notices : []), { at: now, ...notice }];
     if (!patch) return res.status(403).json({ error: "You can't make that change to this requisition." });
     const merged = { ...rec, ...patch };
     const { id: _omit, ...doc } = merged;
     const out = await query(`UPDATE requisitions SET doc = $2::jsonb, updated_at = now() WHERE id = $1 RETURNING id, doc`, [req.params.id, JSON.stringify(doc)]);
+    if (mail) notifyInitiator(rec, mail);
+    if (auditMsg) audit(req, "requisition_" + (patch.status || "update"), "info", `${auditMsg} — ${req.user.email}`, { id: rec.id, status: patch.status, note }).catch(() => {});
     res.json(rowToRecord(out.rows[0]));
   } catch (e) { next(e); }
 }
@@ -843,6 +895,10 @@ export function crudRouter(table) {
       if (table === "clients" && !isHrAdmin(req)) return res.status(403).json({ error: "Only HR & Admin can delete a client." });
       if (table === "credit_notes") {
         if (!isHrAdmin(req)) return res.status(403).json({ error: "Only HR & Admin can delete credit notes." });
+      }
+      if (table === "requisitions") {
+        const cur = await query(`SELECT doc->>'status' AS status FROM requisitions WHERE id = $1`, [req.params.id]);
+        if (cur.rows.length && cur.rows[0].status === "paid") return res.status(409).json({ error: "A paid requisition is closed and kept for the record — it can't be deleted." });
       }
       if (table === "clients") {
         const used = await query(`SELECT count(*)::int AS n FROM quotations WHERE doc->>'clientId' = $1`, [req.params.id]);

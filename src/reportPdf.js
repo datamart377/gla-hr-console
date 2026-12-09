@@ -505,7 +505,7 @@ export function downloadRequisitionVoucherPdf(req, opts = {}) {
     `Payee: ${req.requesterName || "-"}`,
     `Amount: ${cur} ${voMoney(payable)}${adjusted ? ` (adjusted from ${voMoney(total)})` : ""}`,
     `Status: ${(req.status || "").toUpperCase()}`,
-    req.supervisor ? `Supervisor: ${req.supervisor.name} (${voDate(req.supervisor.at)})` : null,
+    req.supervisor ? `${req.firstApproval === "finance" || req.route === "finance_first" ? "Finance" : "Supervisor"}: ${req.supervisor.name} (${voDate(req.supervisor.at)})` : null,
     req.admin ? `Approved by: ${req.admin.name} (${voDate(req.admin.at)})` : null,
     emailLine,
   ].filter(Boolean).join("\n");
@@ -579,7 +579,7 @@ export function downloadRequisitionVoucherPdf(req, opts = {}) {
   const financeDirect = req.route === "finance_direct";
   sy = drawVoucherSignRow(doc, sy, [
     { title: "Requested by", name: req.requesterName || "—", meta: "Submitted " + voDate(req.createdAt) },
-    ...(financeDirect ? [] : [{ title: "Supervisor (1st level)", name: req.supervisor ? req.supervisor.name : "—", signedText: req.supervisor ? req.supervisor.name : null, meta: req.supervisor ? "Approved " + voDate(req.supervisor.at) : "Pending" }]),
+    ...(financeDirect ? [] : [{ title: req.firstApproval === "finance" || req.route === "finance_first" || (req.status === "pending_supervisor") ? "Finance (1st approval)" : "Supervisor (1st level)", name: req.supervisor ? req.supervisor.name : "—", signedText: req.supervisor ? req.supervisor.name : null, meta: req.supervisor ? "Approved " + voDate(req.supervisor.at) : "Pending" }]),
     { title: financeDirect ? "Approved by" : "Approved by (final)", name: req.admin ? req.admin.name : "—", signedText: req.admin ? req.admin.name : null, meta: req.admin ? "Approved " + voDate(req.admin.at) : "Pending" },
   ]);
   drawVoucherSignRow(doc, sy + 14, [

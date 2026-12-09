@@ -368,7 +368,7 @@ const VIEW_META = {
   payroll: ["Payroll", "Monthly PAYE & NSSF computation (URA rates)"],
   advances: ["Salary Advances", "Staff advance requests, approvals and repayment plans"],
   suppliers: ["Suppliers Register", "Vendor master — bank details, TIN, contacts and tax defaults"],
-  requisitions: ["Requisitions", "Field fund requests — Supervisor then HR & Admin approval"],
+  requisitions: ["Requisitions", "Fund requests — Finance, then HR & Admin approval, then Finance payment"],
   stock: ["Stock Management", "Stock in / out with automatic month-end balancing"],
   appraisals: ["Performance Appraisals", "Competency reviews and ratings"],
   reports: ["HR Reports", "Staff analytics — attendance, workforce, leave and payroll"],
@@ -2174,7 +2174,9 @@ const byDateDesc = (a, b) => (b.date + (b.clockIn || "")).localeCompare(a.date +
 const reqDate = (s) => (s ? new Date(s).toLocaleDateString("en-GB", { day: "2-digit", month: "short", year: "numeric" }) : "—");
 const reqDateTime = (s) => (s ? new Date(s).toLocaleString("en-GB", { day: "2-digit", month: "short", year: "numeric", hour: "2-digit", minute: "2-digit" }) : "—");
 const byCreatedDesc = (a, b) => String(b.createdAt || "").localeCompare(String(a.createdAt || ""));
-const reqActionLabel = (a) => ({ submitted: "Submitted", supervisor_approved: "Supervisor approved", supervisor_rejected: "Supervisor rejected", admin_approved: "HR & Admin approved", admin_rejected: "HR & Admin rejected", amount_adjusted: "Amount adjusted", rerouted: "Sent to HR & Admin", marked_paid: "Marked paid" }[a] || a);
+// Notices for the initiator that they haven't marked as read yet.
+const reqUnseenNotices = (r) => (Array.isArray(r && r.notices) ? r.notices : []).filter((n) => !r.noticesSeenAt || String(n.at) > String(r.noticesSeenAt));
+const reqActionLabel = (a) => ({ submitted: "Submitted", finance_approved: "Finance approved", finance_rejected: "Finance rejected", supervisor_approved: "Supervisor approved", supervisor_rejected: "Supervisor rejected", admin_approved: "HR & Admin approved", admin_rejected: "HR & Admin rejected", amount_adjusted: "Amount adjusted", rerouted: "Sent to HR & Admin", marked_paid: "Marked paid" }[a] || a);
 
 function ReqInfo({ label, value }) {
   return (
@@ -2192,7 +2194,7 @@ function ReqWorkflowMap({ r }) {
   return (
     <Card style={{ padding: "16px 18px" }}>
       <div style={{ fontFamily: "var(--font-mono)", fontSize: 10, letterSpacing: ".12em", textTransform: "uppercase", color: "var(--muted)", marginBottom: 14 }}>Approval workflow</div>
-      {reqIsFinanceDirect(r) && <div style={{ fontSize: 11.5, color: "var(--text-2)", background: "var(--info-dim)", borderRadius: 8, padding: "7px 10px", marginBottom: 12 }}>Finance request — one approval level: HR &amp; Admin.</div>}
+      {reqIsFinanceDirect(r) && <div style={{ fontSize: 11.5, color: "var(--text-2)", background: "var(--info-dim)", borderRadius: 8, padding: "7px 10px", marginBottom: 12 }}>Finance request with no other Finance Officer to give the first approval — HR &amp; Admin only.</div>}
       {STAGES.map((st, i) => {
         const done = !rejected && i < idx;
         const current = !rejected && i === idx;
@@ -2265,11 +2267,10 @@ function ReqForm({ ctx, onDone }) {
   const reqName = linked ? `${me.firstName || ""} ${me.lastName || ""}`.trim() : rqName;
   const reqDesig = linked ? (me.jobTitle || "") : rqDesig;
   const reqDept = linked ? (me.department || "") : rqDept;
-  // The supervisors this request will route to (any one of them can approve).
-  // Finance Officers' requests skip the supervisor: HR & Admin give the single,
-  // final approval.
-  const financeDirect = !!(ctx.auth && ctx.auth.role === "finance");
-  const supPool = financeDirect ? [] : supervisorsForEmployee(me, ctx.store.employees || []);
+  // Route: any Finance Officer gives the first approval (for a Finance
+  // Officer's own request, a colleague), then HR & Admin, then Finance pays.
+  const financeDirect = false; // decided by the server (only when no other Finance Officer exists)
+  const isFinanceUser = !!(ctx.auth && ctx.auth.role === "finance");
   const [location, setLocation] = useState(null);
   const [subject, setSubject] = useState("");
   const [narrative, setNarrative] = useState("");
@@ -2309,9 +2310,7 @@ function ReqForm({ ctx, onDone }) {
         location, subject: subject.trim(), narrative: narrative.trim(),
         lineItems: valid.map((it) => ({ description: it.description.trim(), qty: Number(it.qty) || 0, rate: Number(it.rate) || 0 })),
         documents: docs,
-        supervisorIds: financeDirect ? [] : (Array.isArray(me.supervisorIds) ? me.supervisorIds : []),
-        route: financeDirect ? "finance_direct" : "standard",
-        status: financeDirect ? "pending_admin" : "pending_supervisor",
+        status: "pending_supervisor",
       });
       await ctx.reload();
       if (onDone) onDone();
@@ -2331,18 +2330,11 @@ function ReqForm({ ctx, onDone }) {
             <Field label="Department"><Input value={reqDept} disabled={linked} onChange={linked ? undefined : (e) => setRqDept(e.target.value)} placeholder="Your department" /></Field>
             <Field label="Currency"><Input value="UGX — Uganda Shilling" disabled /></Field>
             <div style={{ gridColumn: "1 / -1" }}>
-              <div style={{ fontSize: 10.5, letterSpacing: ".04em", textTransform: "uppercase", color: "var(--muted)", fontWeight: 600, marginBottom: 6 }}>{financeDirect ? "Approval" : `First-level approver${supPool.length === 1 ? "" : "s"}`}</div>
-              {financeDirect ? (
-                <div style={{ display: "flex", flexWrap: "wrap", gap: 7, alignItems: "center" }}>
-                  <Pill tone="accent">HR &amp; Admin</Pill>
-                  <span style={{ fontSize: 11.5, color: "var(--muted)" }}>— Finance requests have one approval level: they go straight to HR &amp; Admin for final approval.</span>
-                </div>
-              ) : supPool.length ? (
-                <div style={{ display: "flex", flexWrap: "wrap", gap: 7, alignItems: "center" }}>
-                  {supPool.map((s) => <Pill key={s.id} tone="accent">{s.firstName} {s.lastName}</Pill>)}
-                  <span style={{ fontSize: 11.5, color: "var(--muted)" }}>— any one of them can approve, so it won't wait on a single person.</span>
-                </div>
-              ) : <div style={{ fontSize: 11.5, color: "var(--muted)" }}>No supervisor is assigned yet — any field supervisor can approve this request.</div>}
+              <div style={{ fontSize: 10.5, letterSpacing: ".04em", textTransform: "uppercase", color: "var(--muted)", fontWeight: 600, marginBottom: 6 }}>Approval route</div>
+              <div style={{ display: "flex", flexWrap: "wrap", gap: 7, alignItems: "center" }}>
+                <Pill tone="accent">1 · Finance Officer</Pill><Pill tone="accent">2 · HR &amp; Admin</Pill><Pill tone="success">3 · Finance pays</Pill>
+                <span style={{ fontSize: 11.5, color: "var(--muted)" }}>— {isFinanceUser ? "another Finance Officer gives the first approval on your request." : "any Finance Officer can give the first approval."}</span>
+              </div>
             </div>
           </div>
         </Card>
@@ -2453,7 +2445,7 @@ function ReqTable({ rows, showRequester, onOpen, onDelete, emptyLabel, actionabl
               <div style={{ fontSize: 12.5, marginTop: 4 }}><span style={{ color: "var(--muted)" }}>Location: </span>{(r.location && r.location.name) || "—"}</div>
               <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginTop: 8 }}>
                 <div style={{ fontFamily: "var(--font-mono)", fontWeight: 700 }}>{reqAdjusted(r) ? <span>{fmtN(reqPayable(r))} <span style={{ fontSize: 11, color: "var(--muted)", textDecoration: "line-through", fontWeight: 400 }}>{fmtN(reqTotal(r))}</span></span> : fmtN(reqTotal(r))} <span style={{ fontSize: 11, color: "var(--muted)", fontWeight: 400 }}>UGX</span></div>
-                <span style={{ display: "inline-flex", alignItems: "center", gap: 4 }}>{eyeBtn(r, true)}{onDelete && <button type="button" title="Delete requisition" onClick={(e) => { e.stopPropagation(); onDelete(r); }} style={{ border: "none", background: "none", color: "var(--muted)", cursor: "pointer", padding: 6, display: "inline-flex" }}><Trash2 size={16} /></button>}</span>
+                <span style={{ display: "inline-flex", alignItems: "center", gap: 4 }}>{eyeBtn(r, true)}{onDelete && r.status !== "paid" && <button type="button" title="Delete requisition" onClick={(e) => { e.stopPropagation(); onDelete(r); }} style={{ border: "none", background: "none", color: "var(--muted)", cursor: "pointer", padding: 6, display: "inline-flex" }}><Trash2 size={16} /></button>}</span>
               </div>
             </div>
           ))}
@@ -2486,7 +2478,7 @@ function ReqTable({ rows, showRequester, onOpen, onDelete, emptyLabel, actionabl
                 ) : fmtN(reqTotal(r))}</td>
                 <td style={td}><Pill tone={reqStatusTone(r.status)}>{reqStatusLabel(r.status)}</Pill></td>
                 <td style={{ ...td, textAlign: "right", color: "var(--text-2)", whiteSpace: "nowrap" }}>{reqDate(r.createdAt)}</td>
-                <td style={{ ...td, textAlign: "center", whiteSpace: "nowrap" }} onClick={(e) => e.stopPropagation()}><span style={{ display: "inline-flex", alignItems: "center", gap: 6 }}>{eyeBtn(r, false)}{onDelete && <button type="button" title="Delete requisition" onClick={() => onDelete(r)} style={{ border: "none", background: "none", color: "var(--muted)", cursor: "pointer", padding: 4, display: "inline-flex" }} onMouseEnter={(e) => (e.currentTarget.style.color = "var(--danger)")} onMouseLeave={(e) => (e.currentTarget.style.color = "var(--muted)")}><Trash2 size={15} /></button>}</span></td>
+                <td style={{ ...td, textAlign: "center", whiteSpace: "nowrap" }} onClick={(e) => e.stopPropagation()}><span style={{ display: "inline-flex", alignItems: "center", gap: 6 }}>{eyeBtn(r, false)}{onDelete && r.status !== "paid" && <button type="button" title="Delete requisition" onClick={() => onDelete(r)} style={{ border: "none", background: "none", color: "var(--muted)", cursor: "pointer", padding: 4, display: "inline-flex" }} onMouseEnter={(e) => (e.currentTarget.style.color = "var(--danger)")} onMouseLeave={(e) => (e.currentTarget.style.color = "var(--muted)")}><Trash2 size={15} /></button>}</span></td>
               </tr>
             ))}
             {rows.length === 0 && <tr><td colSpan={(showRequester ? 7 : 6) + 1} style={{ ...td, textAlign: "center", color: "var(--muted)", padding: "30px 14px" }}>{emptyLabel}</td></tr>}
@@ -2505,7 +2497,9 @@ function ReqDetail({ ctx, r, onClose }) {
   const hrAdmin = ["admin", "hr"].includes(role);
   const owner = r.requesterId === myId;
   const mgmt = ["admin", "hr", "finance"].includes(role);
-  const canL1 = r.status === "pending_supervisor" && canSuperviseReq(r, myId, ctx.store.employees || []);
+  // Workflow: Initiator → Finance (first approval) → HR & Admin → Finance (payment).
+  const isFinance = role === "finance";
+  const canL1 = r.status === "pending_supervisor" && isFinance && !owner;   // any Finance Officer but the requester
   const canL2 = hrAdmin && r.status === "pending_admin";
   const canAct = canL1 || canL2;
   // Once HR & Admin give final approval, the supervisor(s) who handled it and
@@ -2513,8 +2507,8 @@ function ReqDetail({ ctx, r, onClose }) {
   // closed as paid, finance can still reprint it).
   const settled = r.status === "paid";
   const canVoucher = (r.status === "approved" || settled) && (mgmt || canSuperviseReq(r, myId, ctx.store.employees || []));
-  // Finance / management close an approved requisition as a completed payment.
-  const canSettle = r.status === "approved" && mgmt;
+  // Finance Officers close an approved requisition as a completed payment.
+  const canSettle = r.status === "approved" && isFinance;
   const printVoucher = () => {
     try {
       setReportCompany(ctx.store.settings && ctx.store.settings.company);
@@ -2532,7 +2526,8 @@ function ReqDetail({ ctx, r, onClose }) {
   const total = reqTotal(r);
   const payable = reqPayable(r);
   const adjusted = reqAdjusted(r);
-  const canAdjust = hrAdmin && r.status === "approved";   // HR & Admin may correct the amount after approval
+  // The amount can only be changed by HR & Admin while approving; once
+  // approved it is locked.
   const [adjAmount, setAdjAmount] = useState(String(r.approvedAmount != null ? r.approvedAmount : total));
   const amtNum = Math.max(0, Math.round(Number(adjAmount) || 0));
   const actorName = `${me.firstName || ""} ${me.lastName || ""}`.trim() || (ctx.auth && ctx.auth.name) || "";
@@ -2576,7 +2571,11 @@ function ReqDetail({ ctx, r, onClose }) {
       onClose();
     } catch (e) { alert("Couldn't update the requisition.\n\n" + (e && e.message ? e.message : "")); setBusy(false); }
   };
-  const approve = () => act(canL2 ? "approved" : "pending_admin", canL2 ? { approvedAmount: amtNum } : {});
+  const origAmount = r.originalAmount != null ? Number(r.originalAmount) : total;
+  const approve = () => {
+    if (!note.trim()) return alert(canL2 && amtNum !== total ? "Add a comment giving the reason for changing the amount." : "Add a comment — it is required to approve a requisition.");
+    act(canL2 ? "approved" : "pending_admin", canL2 ? { approvedAmount: amtNum } : {});
+  };
   const markPaid = () => {
     if (!fundSource) return alert("Select the source of funds for this payment.");
     if (fundSource === "Other" && !fundRef.trim()) return alert("Describe the source of funds.");
@@ -2584,8 +2583,7 @@ function ReqDetail({ ctx, r, onClose }) {
       act("paid", { sourceOfFunds: fundSource, fundsReference: fundRef.trim() });
     }
   };
-  const saveAdjust = () => { if (amtNum === total && r.approvedAmount == null) return alert("The amount is unchanged — nothing to adjust."); act("adjust", { approvedAmount: amtNum }); };
-  const reject = () => { if (!note.trim()) return alert("Add a short reason for rejecting."); act("rejected"); };
+  const reject = () => { if (!note.trim()) return alert("Add a comment giving the reason for rejecting."); act("rejected"); };
   const diTh = { fontFamily: "var(--font-mono)", fontSize: 10, letterSpacing: ".04em", textTransform: "uppercase", color: "var(--text-2)", fontWeight: 600, padding: "8px 12px", textAlign: "left", borderBottom: "1px solid var(--border)", background: "var(--surface)" };
   const diTd = { padding: "9px 12px", borderBottom: "1px solid var(--border)", fontSize: 12.5 };
   const greenBtn = { background: "var(--success)", color: "#fff", borderColor: "var(--success)" };
@@ -2594,8 +2592,8 @@ function ReqDetail({ ctx, r, onClose }) {
     <Modal wide title={r.subject || "Requisition"} sub={`${r.id} · raised ${reqDate(r.createdAt)}`} onClose={onClose}
       footer={canAct ? (
         rejecting
-          ? <><Btn onClick={() => setRejecting(false)}>Back</Btn><Btn disabled={busy} onClick={reject} style={redBtn}><X size={15} />Confirm rejection</Btn></>
-          : <><Btn onClick={() => setRejecting(true)} style={redBtn}><X size={15} />Reject</Btn><Btn disabled={busy} onClick={approve} style={greenBtn}><Check size={15} />{canL2 ? (amtNum !== total ? "Approve (adjusted)" : "Approve (final)") : "Approve"}</Btn></>
+          ? <><Btn onClick={() => setRejecting(false)}>Back</Btn><Btn disabled={busy || !note.trim()} onClick={reject} style={redBtn}><X size={15} />Confirm rejection</Btn></>
+          : <><Btn onClick={() => setRejecting(true)} style={redBtn}><X size={15} />Reject</Btn><Btn disabled={busy || !note.trim()} title={note.trim() ? "" : "Add a comment first"} onClick={approve} style={greenBtn}><Check size={15} />{canL2 ? (amtNum !== total ? "Approve (amount changed)" : "Approve (final)") : "Approve — send to HR & Admin"}</Btn></>
       ) : (
         paying
           ? <><Btn onClick={() => setPaying(false)}>Back</Btn><Btn disabled={busy || !fundSource} variant="primary" onClick={markPaid} style={greenBtn}><Check size={15} />Confirm paid</Btn></>
@@ -2607,7 +2605,7 @@ function ReqDetail({ ctx, r, onClose }) {
             <ReqInfo label="Requester" value={<span>{r.requesterName || "—"}{r.designation ? ` · ${r.designation}` : ""}</span>} />
             <ReqInfo label="Department" value={r.department || "—"} />
             <ReqInfo label="Location" value={<span style={{ display: "inline-flex", alignItems: "center", gap: 6 }}>{loc.name || "—"}{loc.area ? ` · ${loc.area}` : ""}{loc.draft ? <Pill tone="warning">Draft</Pill> : loc.stationId ? <Pill tone="info">Station</Pill> : null}</span>} />
-            <ReqInfo label="First-level approver(s)" value={reqIsFinanceDirect(r) ? <span style={{ color: "var(--muted)" }}>Not required — Finance request (HR &amp; Admin only)</span> : r.supervisor ? <span>{r.supervisor.name} <Pill tone="success">Approved</Pill></span> : poolNames.length ? poolNames.map((n, i) => <Pill key={i} tone="accent">{n}</Pill>) : <span style={{ color: "var(--muted)" }}>Any field supervisor</span>} />
+            <ReqInfo label="First approval (Finance)" value={reqIsFinanceDirect(r) ? <span style={{ color: "var(--muted)" }}>Not required — Finance request with no other Finance Officer (HR &amp; Admin only)</span> : r.supervisor ? <span>{r.supervisor.name} <span style={{ color: "var(--muted)" }}>· {r.supervisor.role || (r.firstApproval === "finance" ? "Finance Officer" : "Supervisor")}</span> <Pill tone="success">Approved</Pill></span> : r.status === "pending_supervisor" ? <span style={{ color: "var(--muted)" }}>Any Finance Officer</span> : <span style={{ color: "var(--muted)" }}>—</span>} />
             <ReqInfo label="Status" value={<Pill tone={reqStatusTone(r.status)}>{reqStatusLabel(r.status)}</Pill>} />
           </div>
           {r.narrative && <div style={{ fontSize: 12.5, color: "var(--text-2)", background: "var(--surface)", borderRadius: 10, padding: "10px 12px" }}>{r.narrative}</div>}
@@ -2623,19 +2621,18 @@ function ReqDetail({ ctx, r, onClose }) {
               </tbody>
             </table>
           </Card>
-          {(canL2 || canAdjust) && (
+          {canL2 && (
             <div style={{ border: "1px solid var(--border)", borderRadius: 10, padding: "12px 14px", background: "var(--accent-dim)" }}>
               <div style={{ fontSize: 11, letterSpacing: ".04em", textTransform: "uppercase", color: "var(--muted)", fontWeight: 600, marginBottom: 8 }}>HR &amp; Admin — approved amount</div>
               <div style={{ display: "flex", alignItems: "flex-end", gap: 10, flexWrap: "wrap" }}>
-                <Field label={canL2 ? "Approve at amount (UGX)" : "Adjust approved amount (UGX)"} hint="Requested total is pre-filled — change it to adjust the amount payable."><Input type="number" value={adjAmount} onChange={(e) => setAdjAmount(e.target.value)} style={{ width: 170, textAlign: "right" }} /></Field>
-                {canAdjust && <Btn variant="primary" disabled={busy} onClick={saveAdjust} style={{ marginBottom: 1 }}><Check size={14} />Save adjustment</Btn>}
+                <Field label="Approve at amount (UGX)" hint="Requested total is pre-filled — change it before approving if needed. It is locked once approved."><Input type="number" value={adjAmount} onChange={(e) => setAdjAmount(e.target.value)} style={{ width: 170, textAlign: "right" }} /></Field>
               </div>
               {amtNum !== total && <div style={{ fontSize: 12, color: "var(--brand)", marginTop: 7, fontWeight: 600 }}>This changes the payable amount from {ugx(total)} to {ugx(amtNum)} ({amtNum < total ? "−" : "+"}{ugx(Math.abs(amtNum - total))}).</div>}
             </div>
           )}
-          {adjusted && !canL2 && !canAdjust && (
+          {adjusted && !canL2 && (
             <div style={{ border: "1px solid var(--border)", borderRadius: 10, padding: "10px 14px", background: "var(--accent-dim)", fontSize: 12.5, color: "var(--text-2)" }}>
-              <b style={{ color: "var(--text)" }}>Amount adjusted by HR &amp; Admin</b> — requested {ugx(total)}, approved <b style={{ color: "var(--brand)" }}>{ugx(payable)}</b>{r.adjustment && r.adjustment.byName ? ` by ${r.adjustment.byName}` : ""}{r.adjustment && r.adjustment.reason ? `. Reason: ${r.adjustment.reason}` : "."}
+              <b style={{ color: "var(--text)" }}>Amount changed by HR &amp; Admin</b> — originally requested {ugx(origAmount)}, approved <b style={{ color: "var(--brand)" }}>{ugx(payable)}</b>{r.adjustment && r.adjustment.byName ? ` by ${r.adjustment.byName}` : ""}{r.adjustment && r.adjustment.reason ? `. Reason: ${r.adjustment.reason}` : "."}
             </div>
           )}
           {attachments.length > 0 && (
@@ -2679,10 +2676,10 @@ function ReqDetail({ ctx, r, onClose }) {
             </div>
           )}
           {r.status === "paid" && r.payment && (r.payment.source || r.payment.byName) && (
-            <ReqInfo label="Payment" value={<span>Paid {r.payment.at ? reqDate(r.payment.at) : ""}{r.payment.byName ? ` by ${r.payment.byName}` : ""}{r.payment.source ? <> · Source of funds: <b>{r.payment.source}</b>{r.payment.reference ? ` (${r.payment.reference})` : ""}</> : ""}</span>} />
+            <ReqInfo label="Payment" value={<span>Paid <b>{ugx(r.payment.amount != null ? r.payment.amount : payable)}</b> {r.payment.at ? reqDateTime(r.payment.at) : ""}{r.payment.byName ? ` by ${r.payment.byName}${r.payment.role ? ` (${r.payment.role})` : ""}` : ""}{r.payment.source ? <> · Source of funds: <b>{r.payment.source}</b>{r.payment.reference ? ` (${r.payment.reference})` : ""}</> : ""}</span>} />
           )}
-          {rejecting && <Field label="Reason for rejection" required><textarea value={note} onChange={(e) => setNote(e.target.value)} rows={2} style={{ ...controlStyle, minHeight: 60 }} placeholder="Explain why this is being returned" /></Field>}
-          {canAct && !rejecting && <Field label="Approval note (optional)"><Input value={note} onChange={(e) => setNote(e.target.value)} placeholder="Add a note for the record" /></Field>}
+          {rejecting && <Field label="Comment — reason for rejection" required hint="Required. Visible to the initiator and every approver; it can't be edited afterwards."><textarea value={note} onChange={(e) => setNote(e.target.value)} rows={2} style={{ ...controlStyle, minHeight: 60 }} placeholder="Explain why this is being rejected" /></Field>}
+          {canAct && !rejecting && <Field label={canL2 && amtNum !== total ? "Comment — reason for changing the amount" : "Comment"} required hint="Required to approve. Visible to the initiator and every approver; it can't be edited afterwards."><textarea value={note} onChange={(e) => setNote(e.target.value)} rows={2} style={{ ...controlStyle, minHeight: 56 }} placeholder={canL2 && amtNum !== total ? "Why is the amount being changed?" : "Add your approval comment"} /></Field>}
           {(r.history || []).length > 0 && (
             <div>
               <div style={{ fontSize: 11, letterSpacing: ".06em", textTransform: "uppercase", color: "var(--muted)", fontWeight: 600, marginBottom: 8 }}>Activity</div>
@@ -2690,7 +2687,7 @@ function ReqDetail({ ctx, r, onClose }) {
                 {r.history.slice().reverse().map((h, i) => (
                   <div key={i} style={{ display: "flex", gap: 10, fontSize: 12 }}>
                     <div style={{ width: 7, height: 7, borderRadius: "50%", background: "var(--brand)", marginTop: 5, flex: "none" }} />
-                    <div><span style={{ fontWeight: 600 }}>{reqActionLabel(h.action)}</span> · {h.byName} <span style={{ color: "var(--muted)" }}>· {reqDateTime(h.at)}</span>{h.note ? <div style={{ color: "var(--text-2)", marginTop: 1 }}>{h.note}</div> : null}</div>
+                    <div><span style={{ fontWeight: 600 }}>{reqActionLabel(h.action)}</span> · {h.byName}{h.role ? <span style={{ color: "var(--text-2)" }}> ({h.role})</span> : null} <span style={{ color: "var(--muted)" }}>· {reqDateTime(h.at)}</span>{h.note ? <div style={{ color: "var(--text-2)", marginTop: 1 }}>{h.note}</div> : null}</div>
                   </div>
                 ))}
               </div>
@@ -2719,21 +2716,24 @@ function Requisitions({ ctx }) {
   const me = ctx.currentEmp || {};
   const myId = me.id || (ctx.auth && ctx.auth.empId) || "";
   const role = me.roleId || (ctx.auth && ctx.auth.role) || "staff";
-  const isSup = !!me.isSupervisor;
   const mgmt = ["admin", "hr", "finance"].includes(role);
   const hrAdmin = ["admin", "hr"].includes(role);
-  const canApprove = isSup || hrAdmin;
+  const isFinance = role === "finance";
+  const canApprove = isFinance || hrAdmin;
   const all = ctx.store.requisitions || [];
   const employees = ctx.store.employees || [];
   const mine = all.filter((r) => r.requesterId === myId).slice().sort(byCreatedDesc);
+  // Finance: first approval (not their own requests) and payment closure of
+  // approved requests. HR & Admin: the second approval.
   const queue = [
-    ...(isSup ? all.filter((r) => r.status === "pending_supervisor" && canSuperviseReq(r, myId, employees)) : []),
+    ...(isFinance ? all.filter((r) => r.status === "pending_supervisor" && r.requesterId !== myId) : []),
     ...(hrAdmin ? all.filter((r) => r.status === "pending_admin") : []),
+    ...(isFinance ? all.filter((r) => r.status === "approved") : []),
   ].sort(byCreatedDesc);
   // Fully-approved requests this person can act on — where the payment voucher
   // is printed. A supervisor sees the ones in their pool; management sees all.
   const approved = all.filter((r) => (r.status === "approved" || r.status === "paid") && (mgmt || canSuperviseReq(r, myId, employees))).slice().sort(byCreatedDesc);
-  const canSeeApproved = isSup || mgmt;
+  const canSeeApproved = mgmt || !!me.isSupervisor;
   const [tab, setTab] = useState("mine");
   const [openId, setOpenId] = useState(null);
   const open = openId ? all.find((r) => r.id === openId) : null;
@@ -2828,14 +2828,14 @@ function Requisitions({ ctx }) {
       statusCounts().join("    "),
       adjustedCount ? `* ${adjustedCount} amount${adjustedCount === 1 ? "" : "s"} adjusted by HR & Admin (marked in the Approved column)` : "",
     ].filter(Boolean),
-    head: ["Ref", "Date", "Requester", "Department", "Location", "Subject", "Requested (UGX)", "Approved (UGX)", "Supervisor", "Final approver", "Status"],
+    head: ["Ref", "Date", "Requester", "Department", "Location", "Subject", "Requested (UGX)", "Approved (UGX)", "First approval (Finance)", "HR & Admin", "Status"],
     body: reportRows.map((r) => [r.id, reqDate(r.createdAt), r.requesterName || "", r.department || "", locName(r), r.subject || "", fmtN(reqTotal(r)), apprCell(r), r.supervisor ? r.supervisor.name : reqIsFinanceDirect(r) ? "Not required" : (r.status === "pending_supervisor" ? "— pending —" : "—"), r.admin ? r.admin.name : (r.status === "pending_admin" ? "— pending —" : "—"), reqStatusLabel(r.status)])
       .concat([[{ content: "TOTAL", colSpan: 6, styles: { halign: "right", fontStyle: "bold" } }, { content: fmtN(reportTotal), styles: { fontStyle: "bold" } }, { content: fmtN(reportApproved), styles: { fontStyle: "bold" } }, "", "", ""]]),
     orientation: "landscape",
     signatories: SIGNATORIES,
   });
   const exportReqCsv = () => {
-    const header = ["Ref", "Date", "Requester", "Designation", "Department", "Location", "Subject", "Requested (UGX)", "Approved (UGX)", "Adjusted", "Supervisor", "Final approver", "Status"];
+    const header = ["Ref", "Date", "Requester", "Designation", "Department", "Location", "Subject", "Requested (UGX)", "Approved (UGX)", "Adjusted", "First approval (Finance)", "HR & Admin", "Status"];
     const esc = (x) => `"${String(x ?? "").replace(/"/g, '""')}"`;
     const lines = [header.map(esc).join(",")].concat(reportRows.map((r) => [r.id, reqDate(r.createdAt), r.requesterName, r.designation, r.department, locName(r), r.subject, reqTotal(r), isApprovedReq(r) ? reqPayable(r) : "", reqAdjusted(r) ? "YES" : "", r.supervisor ? r.supervisor.name : reqIsFinanceDirect(r) ? "Not required (Finance request)" : "", r.admin ? r.admin.name : "", reqStatusLabel(r.status)].map(esc).join(",")));
     lines.push(["", "", "", "", "", "", "TOTAL", reportTotal, reportApproved, "", "", "", ""].map(esc).join(","));
@@ -2847,7 +2847,7 @@ function Requisitions({ ctx }) {
       <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(170px, 1fr))", gap: 16, marginBottom: 18 }}>
         <StatCard Icon={Receipt} label="My requests" value={mine.length} meta={`${mine.filter((r) => r.status === "approved").length} approved`} tone="brand" />
         <StatCard Icon={Clock} label="In progress" value={mine.filter((r) => r.status === "pending_supervisor" || r.status === "pending_admin").length} meta="awaiting approval" tone="warning" />
-        {canApprove && <StatCard Icon={ClipboardCheck} label="Awaiting my action" value={queue.length} meta={isSup && !hrAdmin ? "first-level review" : hrAdmin && !isSup ? "final approval" : "to review"} tone="accent" />}
+        {canApprove && <StatCard Icon={ClipboardCheck} label="Awaiting my action" value={queue.length} meta={isFinance ? "first approval & payment" : "HR & Admin approval"} tone="accent" />}
         <StatCard Icon={Coins} label="Approved value" value={ugxShort(approvedValue)} meta="your approved requests" tone="success" />
       </div>
       <div style={{ display: "flex", gap: 6, flexWrap: "wrap", marginBottom: 16, alignItems: "center" }}>
@@ -2902,9 +2902,32 @@ function Requisitions({ ctx }) {
           )}
         </Card>
       )}
+      {tab === "mine" && (() => {
+        const withNews = mine.filter((r) => reqUnseenNotices(r).length);
+        if (!withNews.length) return null;
+        const markRead = async () => {
+          try { await Promise.all(withNews.map((r) => requisitionsApi.update(r.id, { status: "ack_notices" }))); await ctx.reload(); }
+          catch (e) { alert("Couldn't update.\n\n" + (e && e.message ? e.message : "")); }
+        };
+        return (
+          <Card style={{ padding: "12px 16px", marginBottom: 14, borderColor: "var(--accent)" }}>
+            <div style={{ display: "flex", alignItems: "center", gap: 8, marginBottom: 8 }}>
+              <Bell size={15} style={{ color: "var(--accent)" }} /><b style={{ fontSize: 13.5 }}>Updates on your requisitions</b>
+              <div style={{ flex: 1 }} /><Btn size="sm" onClick={markRead}><Check size={13} />Mark as read</Btn>
+            </div>
+            {withNews.flatMap((r) => reqUnseenNotices(r).map((n, k) => (
+              <div key={r.id + k} onClick={() => setOpenId(r.id)} style={{ display: "flex", gap: 10, padding: "7px 0", borderTop: "1px solid var(--border)", fontSize: 12.5, cursor: "pointer" }}>
+                <Pill tone={n.type === "rejected" ? "danger" : n.type === "paid" ? "success" : "warning"}>{n.type === "rejected" ? "Rejected" : n.type === "paid" ? "Paid" : "Amount changed"}</Pill>
+                <div style={{ flex: 1, minWidth: 0 }}><b className="mono" style={{ fontSize: 11.5 }}>{r.id}</b> · {r.subject || "—"}<div style={{ color: "var(--text-2)" }}>{n.text}</div></div>
+                <span style={{ color: "var(--muted)", whiteSpace: "nowrap" }}>{reqDateTime(n.at)}</span>
+              </div>
+            )))}
+          </Card>
+        );
+      })()}
       {tab === "new"
         ? <ReqForm ctx={ctx} onDone={() => setTab("mine")} />
-        : <ReqTable rows={tabData} showRequester={tab !== "mine"} onOpen={(id) => setOpenId(id)} actionable={tab === "approvals" ? (r) => r.status === "pending_admin" || r.status === "pending_supervisor" : undefined} onDelete={hrAdmin ? (r) => ctx.setModal(() => (cc) => <ConfirmDelete ctx={cc} api={requisitionsApi} id={r.id} label={`${r.id} — ${r.subject || "requisition"}`} />) : undefined} emptyLabel={filtersOn ? "No requisitions match these filters." : tab === "approvals" ? "Nothing is waiting for your approval right now." : tab === "approved" ? "No approved requisitions yet — a payment voucher appears here once HR & Admin give final approval." : tab === "all" ? (filtersOn ? "No requisitions match these filters." : "No requisitions have been raised yet.") : "You haven't raised any requisitions yet. Use “New request” to create one."} />}
+        : <ReqTable rows={tabData} showRequester={tab !== "mine"} onOpen={(id) => setOpenId(id)} actionable={tab === "approvals" ? (r) => r.status === "pending_admin" || r.status === "pending_supervisor" || (isFinance && r.status === "approved") : undefined} onDelete={hrAdmin ? (r) => ctx.setModal(() => (cc) => <ConfirmDelete ctx={cc} api={requisitionsApi} id={r.id} label={`${r.id} — ${r.subject || "requisition"}`} />) : undefined} emptyLabel={filtersOn ? "No requisitions match these filters." : tab === "approvals" ? "Nothing is waiting for your approval right now." : tab === "approved" ? "No approved requisitions yet — a payment voucher appears here once HR & Admin give final approval." : tab === "all" ? (filtersOn ? "No requisitions match these filters." : "No requisitions have been raised yet.") : "You haven't raised any requisitions yet. Use “New request” to create one."} />}
       {open && <ReqDetail ctx={ctx} r={open} onClose={() => setOpenId(null)} />}
     </>
   );
@@ -3714,7 +3737,6 @@ function actionAlertsFor(ctx) {
   const me = ctx.currentEmp || {};
   const role = me.roleId || (ctx.auth && ctx.auth.role) || "staff";
   const myId = me.id || (ctx.auth && ctx.auth.empId) || "";
-  const isSup = !!me.isSupervisor;
   const hrAdmin = ["admin", "hr"].includes(role);
   const isAdmin = role === "admin";
   const store = ctx.store || {};
@@ -3731,9 +3753,16 @@ function actionAlertsFor(ctx) {
     const n = (store.quotations || []).filter((q) => q.status === "draft" && q.rejection && q.initiatedBy && q.initiatedBy.by === myId).length;
     if (n) out.push({ key: "quote_returned", module: "quotations", Icon: FileSignature, tone: "warning", title: "Quotations returned", count: n, detail: "sent back by HR & Admin — make the changes and resubmit" });
   }
-  if (isSup) {
-    const n = (store.requisitions || []).filter((r) => r.status === "pending_supervisor" && canSuperviseReq(r, myId, employees)).length;
-    if (n) out.push({ key: "req_sup", module: "requisitions", Icon: Receipt, tone: "warning", title: "Requisitions to review", count: n, detail: "awaiting your first-level approval" });
+  if (role === "finance") {
+    const n = (store.requisitions || []).filter((r) => r.status === "pending_supervisor" && r.requesterId !== myId).length;
+    if (n) out.push({ key: "req_fin", module: "requisitions", Icon: Receipt, tone: "warning", title: "Requisitions to review", count: n, detail: "awaiting Finance first approval" });
+    const p = (store.requisitions || []).filter((r) => r.status === "approved").length;
+    if (p) out.push({ key: "req_pay", module: "requisitions", Icon: Receipt, tone: "success", title: "Requisitions to pay", count: p, detail: "approved by HR & Admin — pay and mark as Paid" });
+  }
+  {
+    // The initiator's unread updates (rejection, amount change, payment).
+    const n = (store.requisitions || []).filter((r) => r.requesterId === myId && reqUnseenNotices(r).length).length;
+    if (n) out.push({ key: "req_notices", module: "requisitions", Icon: Receipt, tone: "info", title: "Updates on your requisitions", count: n, detail: "rejected, amount changed or paid — open My requests" });
   }
   if (hrAdmin) {
     const n = (store.requisitions || []).filter((r) => r.status === "pending_admin").length;
@@ -4389,34 +4418,8 @@ function EmployeeForm({ ctx, id }) {
         <Field label="Date joined"><Input type="date" value={f.employmentDate} onChange={set("employmentDate")} /></Field>
         <Field label="Gross monthly salary (UGX)" hint="PAYE & NSSF are computed automatically"><Input type="number" value={f.grossSalary} onChange={set("grossSalary")} /></Field>
         <Field label="Employer type (PAYE basis)" hint="Primary → progressive URA bands. Secondary → flat 40% (Global Link is not this person's main employer)."><Select value={f.employerType || "primary"} onChange={set("employerType")} options={[{ value: "primary", label: "Primary employer — progressive PAYE" }, { value: "secondary", label: "Secondary employer — 40% flat" }]} /></Field>
-        <Field label="Field supervisor" hint="Gives first-level approval on staff requisitions."><Select value={f.isSupervisor ? "yes" : "no"} onChange={(e) => setF((s) => ({ ...s, isSupervisor: e.target.value === "yes" }))} options={[{ value: "no", label: "No" }, { value: "yes", label: "Yes — approves requisitions" }]} /></Field>
-        {(() => {
-          const choices = supervisorChoices(ctx.store.employees || []).filter((e) => e.id !== f.id);
-          const sel = Array.isArray(f.supervisorIds) ? f.supervisorIds : [];
-          const toggle = (sid) => setF((s) => { const cur = Array.isArray(s.supervisorIds) ? s.supervisorIds : []; return { ...s, supervisorIds: cur.includes(sid) ? cur.filter((x) => x !== sid) : [...cur, sid] }; });
-          return (
-            <Field label="Assigned supervisor(s)" full hint="Who approves this person's requisitions first. Assign two or more so a request isn't held up when one is away — any assigned supervisor can approve.">
-              {choices.length === 0 ? (
-                <div style={{ fontSize: 12.5, color: "var(--muted)" }}>No field supervisors yet. Set “Field supervisor” to Yes on a staff record first, then assign them here.</div>
-              ) : (
-                <div style={{ display: "flex", flexWrap: "wrap", gap: 8 }}>
-                  {choices.map((e) => {
-                    const on = sel.includes(e.id);
-                    return (
-                      <button key={e.id} type="button" onClick={() => toggle(e.id)}
-                        style={{ display: "inline-flex", alignItems: "center", gap: 7, padding: "7px 12px", borderRadius: 999, cursor: "pointer", fontSize: 12.5, fontWeight: 600, border: "1px solid " + (on ? "var(--brand)" : "var(--border)"), background: on ? "var(--accent-dim)" : "var(--bg-elevated)", color: "var(--text)" }}>
-                        {on ? <Check size={14} style={{ color: "var(--brand)" }} /> : <Plus size={14} style={{ color: "var(--muted)" }} />}
-                        {e.firstName} {e.lastName}
-                        <span style={{ fontSize: 11, color: "var(--muted)", fontWeight: 500 }}>{e.jobTitle || ""}</span>
-                      </button>
-                    );
-                  })}
-                </div>
-              )}
-              {sel.length > 0 && <div style={{ marginTop: 8, fontSize: 11.5, color: "var(--text-2)" }}>{sel.length} supervisor{sel.length === 1 ? "" : "s"} assigned — any one of them can approve. If none were assigned, every field supervisor would see the request.</div>}
-            </Field>
-          );
-        })()}
+        {/* Requisition first approval is done by Finance Officers (any of them), so
+            the old "Field supervisor" flag and supervisor pools are no longer set here. */}
         <Field label="Position (full title)" full><Input value={f.position} onChange={set("position")} placeholder="e.g. Deputy Chief ICT Officer, Directorate of ICT" /></Field>
 
         {canManageLogin && <LoginAccessSection ctx={ctx} empId={id} />}

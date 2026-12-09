@@ -129,6 +129,40 @@ function template(type, emp, data = {}) {
       return { subject: "Welcome to the Global Link Associates HR portal", html, text };
     }
 
+    case "requisition_update": {
+      // data: { ref, subject, event: "rejected" | "amount_changed" | "paid", by, role, comment, from, to, amount, source }
+      const ev = data.event;
+      const ref = `${data.ref || ""}${data.subject ? ` — ${data.subject}` : ""}`;
+      let headline = "", rows = [], subj = "";
+      if (ev === "rejected") {
+        headline = `Your requisition has been <b style="color:#c23a29">rejected</b>${data.stage ? ` at the ${esc(data.stage)} stage` : ""}.`;
+        rows = [["Reason", data.comment]];
+        subj = `Requisition ${data.ref || ""} was rejected`;
+      } else if (ev === "amount_changed") {
+        headline = `HR &amp; Admin <b>changed the amount</b> of your requisition before approving it.`;
+        rows = [["Requested", ugx(data.from)], ["Approved", ugx(data.to)], ["Reason", data.comment]];
+        subj = `Requisition ${data.ref || ""}: approved amount changed`;
+      } else if (ev === "paid") {
+        headline = `Your requisition has been <b style="color:#12894e">paid</b> and closed.`;
+        rows = [["Amount paid", ugx(data.amount)], ["Source of funds", data.source]];
+        subj = `Requisition ${data.ref || ""} has been paid`;
+      }
+      rows = rows.filter(([, v]) => v != null && v !== "");
+      const by = data.by ? `${data.by}${data.role ? ` (${data.role})` : ""}` : "";
+      const html = shell("Requisition update",
+        `<p>Dear ${esc(name)},</p>
+         <p>${headline}</p>
+         <div style="background:#f4f7f9;border-radius:8px;padding:12px 14px;margin:14px 0">
+           <div style="font-weight:700;margin-bottom:6px">${esc(ref)}</div>
+           ${rows.map(([k, v]) => `${esc(k)}: <b>${esc(v)}</b>`).join("<br>")}
+         </div>
+         ${by ? `<p style="color:#6b747d;font-size:13px;margin:0">By: ${esc(by)}</p>` : ""}
+         ${portalButton()}`);
+      const text = `Dear ${name},\n\n${headline.replace(/<[^>]+>/g, "").replace(/&amp;/g, "&")}\n${ref}\n` +
+        rows.map(([k, v]) => `${k}: ${v}`).join("\n") + (by ? `\nBy: ${by}` : "") + portalText;
+      return { subject: subj || "Requisition update", html, text };
+    }
+
     default:
       return { subject: "Notification", html: shell("Notification", `<p>Dear ${esc(name)},</p><p>You have a new notification from the HR system.</p>${portalButton()}`), text: `Dear ${name},\n\nYou have a new notification from the HR system.${portalText}` };
   }
