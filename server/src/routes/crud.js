@@ -485,15 +485,6 @@ async function clientNameTaken(name, exceptId) {
 // ---- Requisitions: dedicated create + approval-transition handlers ---------
 // Ownership and approval state are stamped server-side, never trusted from the
 // client, so no one can self-approve or forge another person's request.
-// Is there an active Finance Officer other than this employee? (Used so a
-// Finance Officer's own request is first approved by a colleague.)
-async function otherFinanceOfficers(empId) {
-  const { rows } = await query(
-    `SELECT count(*)::int AS n FROM users u LEFT JOIN employees e ON e.id = u.emp_id
-      WHERE u.role = 'finance' AND COALESCE(u.emp_id, '') <> COALESCE($1, '')
-        AND COALESCE(e.doc->>'status', '') <> 'Terminated'`, [empId || ""]);
-  return rows[0].n > 0;
-}
 const REQ_ROLE_LABEL = { admin: "Administrator", hr: "HR & Admin", finance: "Finance Officer", staff: "Staff" };
 // Best-effort email to the requisition's initiator; never blocks the action.
 function notifyInitiator(rec, data) {
@@ -510,9 +501,9 @@ async function createRequisition(req, res, next) {
     const e = (emp.rows[0] && emp.rows[0].doc) || {};
     const now = new Date().toISOString();
     // Workflow: Initiator → Finance (first approval) → HR & Admin → Finance (payment).
-    // A Finance Officer's own request is first approved by ANOTHER Finance
-    // Officer; only when there is no other one does it go straight to HR & Admin.
-    const financeDirect = req.user.role === "finance" && !(await otherFinanceOfficers(empId));
+    // Requests raised by a Finance Officer skip the Finance approval level and
+    // go straight to HR & Admin.
+    const financeDirect = req.user.role === "finance";
     const status = body.status === "draft" ? "draft" : (financeDirect ? "pending_admin" : "pending_supervisor");
     const requesterName = body.requesterName || `${e.firstName || ""} ${e.lastName || ""}`.trim();
     const doc = {
@@ -531,7 +522,7 @@ async function createRequisition(req, res, next) {
       originalAmount: (Array.isArray(body.lineItems) ? body.lineItems : []).reduce((a, li) => a + (Number(li.qty) || 0) * (Number(li.rate) || 0), 0),
       status,                             // draft, pending_supervisor, or pending_admin (Finance)
       supervisor: null, admin: null, rejection: null,
-      history: status !== "draft" ? [{ at: now, by: empId, byName: requesterName, role: "Initiator", action: "submitted", note: financeDirect ? "Finance request — no other Finance Officer to give first approval, so it goes straight to HR & Admin." : "" }] : [],
+      history: status !== "draft" ? [{ at: now, by: empId, byName: requesterName, role: "Initiator", action: "submitted", note: financeDirect ? "Finance request — skips the Finance approval level and goes straight to HR & Admin." : "" }] : [],
       createdAt: now, updatedAt: now,
     };
     const id = body.id || genId("requisitions");
@@ -573,9 +564,9 @@ async function updateRequisition(req, res, next) {
     if (owner && rec.status === "draft" && (!target || target === "draft")) {
       patch = { ...editable(body), updatedAt: now };                                   // owner edits own draft
     } else if (owner && rec.status === "draft" && (target === "pending_supervisor" || target === "pending_admin")) {
-      // Owner submits a draft: first to Finance (or HR & Admin when a Finance
-      // Officer has no colleague to give the first approval).
-      const direct = role === "finance" && !(await otherFinanceOfficers(empId));
+      // Owner submits a draft: first to Finance — or, for a Finance Officer's
+      // own request, straight to HR & Admin.
+      const direct = role === "finance";
       const merged = { ...rec, ...editable(body) };
       const orig = (merged.lineItems || []).reduce((a, li) => a + (Number(li.qty) || 0) * (Number(li.rate) || 0), 0);
       patch = { ...editable(body), status: direct ? "pending_admin" : "pending_supervisor", route: direct ? "finance_direct" : "finance_first", supervisorIds: [], originalAmount: orig, updatedAt: now, history: hist("submitted", "", { role: "Initiator" }) };

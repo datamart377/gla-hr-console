@@ -2194,7 +2194,7 @@ function ReqWorkflowMap({ r }) {
   return (
     <Card style={{ padding: "16px 18px" }}>
       <div style={{ fontFamily: "var(--font-mono)", fontSize: 10, letterSpacing: ".12em", textTransform: "uppercase", color: "var(--muted)", marginBottom: 14 }}>Approval workflow</div>
-      {reqIsFinanceDirect(r) && <div style={{ fontSize: 11.5, color: "var(--text-2)", background: "var(--info-dim)", borderRadius: 8, padding: "7px 10px", marginBottom: 12 }}>Finance request with no other Finance Officer to give the first approval — HR &amp; Admin only.</div>}
+      {reqIsFinanceDirect(r) && <div style={{ fontSize: 11.5, color: "var(--text-2)", background: "var(--info-dim)", borderRadius: 8, padding: "7px 10px", marginBottom: 12 }}>Finance request — skips the Finance approval level: HR &amp; Admin approve.</div>}
       {STAGES.map((st, i) => {
         const done = !rejected && i < idx;
         const current = !rejected && i === idx;
@@ -2269,8 +2269,9 @@ function ReqForm({ ctx, onDone }) {
   const reqDept = linked ? (me.department || "") : rqDept;
   // Route: any Finance Officer gives the first approval (for a Finance
   // Officer's own request, a colleague), then HR & Admin, then Finance pays.
-  const financeDirect = false; // decided by the server (only when no other Finance Officer exists)
+  // A Finance Officer's own request skips the Finance approval level.
   const isFinanceUser = !!(ctx.auth && ctx.auth.role === "finance");
+  const financeDirect = isFinanceUser;
   const [location, setLocation] = useState(null);
   const [subject, setSubject] = useState("");
   const [narrative, setNarrative] = useState("");
@@ -2332,8 +2333,10 @@ function ReqForm({ ctx, onDone }) {
             <div style={{ gridColumn: "1 / -1" }}>
               <div style={{ fontSize: 10.5, letterSpacing: ".04em", textTransform: "uppercase", color: "var(--muted)", fontWeight: 600, marginBottom: 6 }}>Approval route</div>
               <div style={{ display: "flex", flexWrap: "wrap", gap: 7, alignItems: "center" }}>
-                <Pill tone="accent">1 · Finance Officer</Pill><Pill tone="accent">2 · HR &amp; Admin</Pill><Pill tone="success">3 · Finance pays</Pill>
-                <span style={{ fontSize: 11.5, color: "var(--muted)" }}>— {isFinanceUser ? "another Finance Officer gives the first approval on your request." : "any Finance Officer can give the first approval."}</span>
+                {isFinanceUser
+                  ? <><Pill tone="accent">1 · HR &amp; Admin</Pill><Pill tone="success">2 · Finance pays</Pill></>
+                  : <><Pill tone="accent">1 · Finance Officer</Pill><Pill tone="accent">2 · HR &amp; Admin</Pill><Pill tone="success">3 · Finance pays</Pill></>}
+                <span style={{ fontSize: 11.5, color: "var(--muted)" }}>— {isFinanceUser ? "Finance requests skip the Finance approval level and go straight to HR & Admin." : "any Finance Officer can give the first approval."}</span>
               </div>
             </div>
           </div>
@@ -2605,7 +2608,7 @@ function ReqDetail({ ctx, r, onClose }) {
             <ReqInfo label="Requester" value={<span>{r.requesterName || "—"}{r.designation ? ` · ${r.designation}` : ""}</span>} />
             <ReqInfo label="Department" value={r.department || "—"} />
             <ReqInfo label="Location" value={<span style={{ display: "inline-flex", alignItems: "center", gap: 6 }}>{loc.name || "—"}{loc.area ? ` · ${loc.area}` : ""}{loc.draft ? <Pill tone="warning">Draft</Pill> : loc.stationId ? <Pill tone="info">Station</Pill> : null}</span>} />
-            <ReqInfo label="First approval (Finance)" value={reqIsFinanceDirect(r) ? <span style={{ color: "var(--muted)" }}>Not required — Finance request with no other Finance Officer (HR &amp; Admin only)</span> : r.supervisor ? <span>{r.supervisor.name} <span style={{ color: "var(--muted)" }}>· {r.supervisor.role || (r.firstApproval === "finance" ? "Finance Officer" : "Supervisor")}</span> <Pill tone="success">Approved</Pill></span> : r.status === "pending_supervisor" ? <span style={{ color: "var(--muted)" }}>Any Finance Officer</span> : <span style={{ color: "var(--muted)" }}>—</span>} />
+            <ReqInfo label="First approval (Finance)" value={reqIsFinanceDirect(r) ? <span style={{ color: "var(--muted)" }}>Not required — Finance request (HR &amp; Admin only)</span> : r.supervisor ? <span>{r.supervisor.name} <span style={{ color: "var(--muted)" }}>· {r.supervisor.role || (r.firstApproval === "finance" ? "Finance Officer" : "Supervisor")}</span> <Pill tone="success">Approved</Pill></span> : r.status === "pending_supervisor" ? <span style={{ color: "var(--muted)" }}>Any Finance Officer</span> : <span style={{ color: "var(--muted)" }}>—</span>} />
             <ReqInfo label="Status" value={<Pill tone={reqStatusTone(r.status)}>{reqStatusLabel(r.status)}</Pill>} />
           </div>
           {r.narrative && <div style={{ fontSize: 12.5, color: "var(--text-2)", background: "var(--surface)", borderRadius: 10, padding: "10px 12px" }}>{r.narrative}</div>}
