@@ -2427,9 +2427,9 @@ function ReqTable({ rows, showRequester, onOpen, onDelete, emptyLabel, actionabl
     const title = act ? `Review ${r.id} — approve or reject` : `View ${r.id}`;
     return act
       ? <button type="button" title={title} aria-label={title} onClick={(e) => { e.stopPropagation(); onOpen(r.id); }}
-          style={{ display: "inline-flex", alignItems: "center", gap: 5, padding: compact ? "5px 9px" : "5px 10px", borderRadius: 999, border: "1px solid var(--accent)", background: "var(--accent-dim)", color: "var(--accent)", fontSize: 12, fontWeight: 600, cursor: "pointer", whiteSpace: "nowrap" }}
-          onMouseEnter={(e) => { e.currentTarget.style.background = "var(--accent)"; e.currentTarget.style.color = "#fff"; }}
-          onMouseLeave={(e) => { e.currentTarget.style.background = "var(--accent-dim)"; e.currentTarget.style.color = "var(--accent)"; }}><Eye size={14} />Review</button>
+          style={{ display: "inline-flex", alignItems: "center", gap: 6, padding: compact ? "6px 11px" : "6px 13px", borderRadius: 999, border: "1px solid var(--brand)", background: "var(--brand)", color: "#fff", fontSize: 12.5, fontWeight: 700, cursor: "pointer", whiteSpace: "nowrap", boxShadow: "0 1px 3px rgba(138,86,64,.35)" }}
+          onMouseEnter={(e) => { e.currentTarget.style.background = "#6f4331"; e.currentTarget.style.borderColor = "#6f4331"; }}
+          onMouseLeave={(e) => { e.currentTarget.style.background = "var(--brand)"; e.currentTarget.style.borderColor = "var(--brand)"; }}><Eye size={15} strokeWidth={2.4} />Review</button>
       : <button type="button" title={title} aria-label={title} onClick={(e) => { e.stopPropagation(); onOpen(r.id); }}
           style={{ border: "none", background: "none", color: "var(--muted)", cursor: "pointer", padding: compact ? 6 : 4, display: "inline-flex" }}
           onMouseEnter={(e) => (e.currentTarget.style.color = "var(--brand)")} onMouseLeave={(e) => (e.currentTarget.style.color = "var(--muted)")}><Eye size={16} /></button>;
