@@ -2726,28 +2726,60 @@ function Requisitions({ ctx }) {
   const baseData = tab === "mine" ? mine : tab === "approvals" ? queue : tab === "approved" ? approved : tab === "all" ? all.slice().sort(byCreatedDesc) : [];
   const approvedValue = mine.filter((r) => r.status === "approved").reduce((a, r) => a + reqPayable(r), 0);
 
-  // Finance, HR & Admin can filter the full list by staff member, status and
-  // date — and export that selection as a per-staff requisitions report.
-  const canFilter = mgmt && (tab === "all" || tab === "approved");
+  // Filters on every review list — Approvals (supervisors and HR & Admin),
+  // Approved / Paid and All requisitions: search, staff member, client brand,
+  // location, stage, dates and sort order. The PDF/CSV export follows them.
+  const canFilter = tab === "approvals" || (canSeeApproved && tab === "approved") || (mgmt && tab === "all");
+  const [fQ, setFQ] = useState("");
   const [fStaff, setFStaff] = useState("");
+  const [fBrand, setFBrand] = useState("");
+  const [fLoc, setFLoc] = useState("");
   const [fStatus, setFStatus] = useState("");
   const [fFrom, setFFrom] = useState("");
   const [fTo, setFTo] = useState("");
-  const staffOptions = useMemo(() => {
+  const [fSort, setFSort] = useState("newest");
+  const clearFilters = () => { setFQ(""); setFStaff(""); setFBrand(""); setFLoc(""); setFStatus(""); setFFrom(""); setFTo(""); setFSort("newest"); };
+  // Each tab has its own options (stages, staff, sites), so start each tab clean.
+  useEffect(() => { clearFilters(); }, [tab]);
+  const brandById = useMemo(() => { const m = new Map(); (getGeofences() || []).forEach((g) => { if (g && g.id) m.set(g.id, g.brand || ""); }); return m; }, [all.length]);
+  const locName = (r) => (r.location && r.location.name) || "—";
+  const reqBrand = (r) => {
+    const loc = r.location || {};
+    const b = (loc.stationId && brandById.get(loc.stationId)) || "";
+    if (b) return b;
+    const n = String(loc.name || "");
+    if (!n) return "Unspecified";
+    if (/global link/i.test(n)) return "Global Link Associates";
+    return n.split(/[\s—-]+/)[0] || "Other";
+  };
+  const optionsOf = (rows, keyFn, labelFn = keyFn) => {
     const seen = new Map();
-    all.forEach((r) => { if (r.requesterId && !seen.has(r.requesterId)) seen.set(r.requesterId, r.requesterName || r.requesterId); });
-    return [...seen.entries()].map(([id, name]) => { const e = employees.find((x) => x.id === id); return { value: id, label: e ? `${e.firstName} ${e.lastName}` : name, n: all.filter((r) => r.requesterId === id).length }; })
-      .sort((a, b) => a.label.localeCompare(b.label));
-  }, [all, employees]);
+    rows.forEach((r) => { const k = keyFn(r); if (!k) return; const cur = seen.get(k); seen.set(k, { value: k, label: cur ? cur.label : labelFn(r), n: (cur ? cur.n : 0) + 1 }); });
+    return [...seen.values()].sort((a, b) => a.label.localeCompare(b.label));
+  };
+  const empLabel = (r) => { const e = employees.find((x) => x.id === r.requesterId); return e ? `${e.firstName} ${e.lastName}` : (r.requesterName || r.requesterId); };
+  const staffOptions = useMemo(() => optionsOf(baseData, (r) => r.requesterId, empLabel), [baseData, employees]);
+  const brandOptions = useMemo(() => optionsOf(baseData, reqBrand), [baseData, brandById]);
+  const locOptions = useMemo(() => optionsOf(baseData.filter((r) => !fBrand || reqBrand(r) === fBrand), (r) => locName(r) === "—" ? "" : locName(r)), [baseData, fBrand, brandById]);
+  const statusOptions = REQ_STATUSES.map((st) => ({ value: st, label: reqStatusLabel(st), n: baseData.filter((r) => r.status === st).length })).filter((o) => o.n > 0);
   const reqDay = (r) => String(r.createdAt || "").slice(0, 10);
+  const qNorm = fQ.trim().toLowerCase();
+  const sorters = {
+    newest: byCreatedDesc,
+    oldest: (a, b) => -byCreatedDesc(a, b),
+    amountDesc: (a, b) => reqTotal(b) - reqTotal(a),
+    amountAsc: (a, b) => reqTotal(a) - reqTotal(b),
+  };
   const tabData = !canFilter ? baseData : baseData.filter((r) =>
     (!fStaff || r.requesterId === fStaff) && (!fStatus || r.status === fStatus) &&
-    (!fFrom || reqDay(r) >= fFrom) && (!fTo || reqDay(r) <= fTo));
-  const filtersOn = canFilter && !!(fStaff || fStatus || fFrom || fTo);
-  const clearFilters = () => { setFStaff(""); setFStatus(""); setFFrom(""); setFTo(""); };
+    (!fBrand || reqBrand(r) === fBrand) && (!fLoc || locName(r) === fLoc) &&
+    (!fFrom || reqDay(r) >= fFrom) && (!fTo || reqDay(r) <= fTo) &&
+    (!qNorm || [r.id, r.subject, r.requesterName, empLabel(r), locName(r), r.department, r.designation].some((x) => String(x || "").toLowerCase().includes(qNorm)))
+  ).slice().sort(sorters[fSort] || byCreatedDesc);
+  const filtersOn = canFilter && !!(fQ.trim() || fStaff || fBrand || fLoc || fStatus || fFrom || fTo);
   const staffEmp = fStaff ? employees.find((e) => e.id === fStaff) : null;
   const staffName = fStaff ? (staffEmp ? `${staffEmp.firstName} ${staffEmp.lastName}` : ((all.find((r) => r.requesterId === fStaff) || {}).requesterName || fStaff)) : "";
-  const otherDesc = [fStatus && `Status: ${reqStatusLabel(fStatus)}`, (fFrom || fTo) && `Dates: ${fFrom ? reqDate(fFrom) : "start"} – ${fTo ? reqDate(fTo) : "today"}`].filter(Boolean).join("   ");
+  const otherDesc = [fBrand && `Client: ${fBrand}`, fLoc && `Location: ${fLoc}`, fStatus && `Status: ${reqStatusLabel(fStatus)}`, (fFrom || fTo) && `Dates: ${fFrom ? reqDate(fFrom) : "start"} – ${fTo ? reqDate(fTo) : "today"}`, fQ.trim() && `Search: "${fQ.trim()}"`].filter(Boolean).join("   ");
   const filterDesc = [staffName && `Staff: ${staffName}`, otherDesc].filter(Boolean).join("   ");
 
   // Reports: export the requisitions currently in view (respecting the active tab and filters).
@@ -2761,7 +2793,6 @@ function Requisitions({ ctx }) {
   const adjustedCount = reportRows.filter((r) => reqAdjusted(r)).length;
   const reportPaid = reportRows.filter((r) => r.status === "paid").reduce((a, r) => a + reqPayable(r), 0);
   const statusCounts = () => REQ_STATUSES.map((s) => ({ s, n: reportRows.filter((r) => r.status === s).length })).filter((x) => x.n > 0).map((x) => `${reqStatusLabel(x.s)}: ${x.n}`);
-  const locName = (r) => (r.location && r.location.name) || "—";
   // Approved column: the adjusted/payable figure, flagged with * when HR & Admin changed it.
   const apprCell = (r) => !isApprovedReq(r) ? "—" : reqAdjusted(r) ? { content: fmtN(reqPayable(r)) + " *", styles: { textColor: [160, 70, 40], fontStyle: "bold" } } : fmtN(reqPayable(r));
   const exportReqPdf = () => downloadReportPdf({
@@ -2815,13 +2846,17 @@ function Requisitions({ ctx }) {
       {canFilter && (
         <Card style={{ padding: "12px 14px", marginBottom: 14 }}>
           <div style={{ display: "flex", gap: 10, flexWrap: "wrap", alignItems: "flex-end" }}>
-            <Field label="Staff member"><Select value={fStaff} onChange={(e) => setFStaff(e.target.value)} style={{ minWidth: 220 }} options={[{ value: "", label: `All staff (${staffOptions.length})` }, ...staffOptions.map((o) => ({ value: o.value, label: `${o.label} (${o.n})` }))]} /></Field>
-            <Field label="Status"><Select value={fStatus} onChange={(e) => setFStatus(e.target.value)} options={[{ value: "", label: "All statuses" }, ...REQ_STATUSES.map((st) => ({ value: st, label: reqStatusLabel(st) }))]} /></Field>
+            <Field label="Search"><div style={{ position: "relative" }}><Search size={14} style={{ position: "absolute", left: 10, top: "50%", transform: "translateY(-50%)", color: "var(--muted)" }} /><Input value={fQ} onChange={(e) => setFQ(e.target.value)} placeholder="Ref, subject, requester…" style={{ paddingLeft: 30, minWidth: 210 }} /></div></Field>
+            <Field label="Staff member"><Select value={fStaff} onChange={(e) => setFStaff(e.target.value)} style={{ minWidth: 190 }} options={[{ value: "", label: `All staff (${staffOptions.length})` }, ...staffOptions.map((o) => ({ value: o.value, label: `${o.label} (${o.n})` }))]} /></Field>
+            <Field label="Client"><Select value={fBrand} onChange={(e) => { setFBrand(e.target.value); setFLoc(""); }} style={{ minWidth: 150 }} options={[{ value: "", label: "All clients" }, ...brandOptions.map((o) => ({ value: o.value, label: `${o.label} (${o.n})` }))]} /></Field>
+            <Field label="Location"><Select value={fLoc} onChange={(e) => setFLoc(e.target.value)} style={{ minWidth: 180, maxWidth: 260 }} options={[{ value: "", label: `All locations (${locOptions.length})` }, ...locOptions.map((o) => ({ value: o.value, label: `${o.label} (${o.n})` }))]} /></Field>
+            {statusOptions.length > 1 && <Field label={tab === "approvals" ? "Stage" : "Status"}><Select value={fStatus} onChange={(e) => setFStatus(e.target.value)} options={[{ value: "", label: tab === "approvals" ? "All stages" : "All statuses" }, ...statusOptions.map((o) => ({ value: o.value, label: `${o.label} (${o.n})` }))]} /></Field>}
             <Field label="From"><Input type="date" value={fFrom} max={fTo || undefined} onChange={(e) => setFFrom(e.target.value)} /></Field>
             <Field label="To"><Input type="date" value={fTo} min={fFrom || undefined} onChange={(e) => setFTo(e.target.value)} /></Field>
-            {filtersOn && <Btn size="sm" onClick={clearFilters} style={{ marginBottom: 2 }}><X size={13} />Clear</Btn>}
+            <Field label="Sort by"><Select value={fSort} onChange={(e) => setFSort(e.target.value)} options={[{ value: "newest", label: "Newest first" }, { value: "oldest", label: "Oldest first" }, { value: "amountDesc", label: "Amount: high to low" }, { value: "amountAsc", label: "Amount: low to high" }]} /></Field>
+            {(filtersOn || fSort !== "newest") && <Btn size="sm" onClick={clearFilters} style={{ marginBottom: 2 }}><X size={13} />Clear</Btn>}
             <div style={{ flex: 1 }} />
-            <div style={{ fontSize: 12, color: "var(--muted)", marginBottom: 6 }}>{tabData.length} of {baseData.length} shown</div>
+            <div style={{ fontSize: 12, color: "var(--muted)", marginBottom: 6, textAlign: "right" }}>{tabData.length} of {baseData.length} shown<br /><span className="mono" style={{ color: "var(--text-2)" }}>UGX {fmtN(reportTotal)}</span></div>
           </div>
           {staffName && (
             <div style={{ display: "flex", gap: 18, flexWrap: "wrap", marginTop: 12, paddingTop: 12, borderTop: "1px solid var(--border)", fontSize: 12.5, color: "var(--text-2)" }}>
@@ -2837,7 +2872,7 @@ function Requisitions({ ctx }) {
       )}
       {tab === "new"
         ? <ReqForm ctx={ctx} onDone={() => setTab("mine")} />
-        : <ReqTable rows={tabData} showRequester={tab !== "mine"} onOpen={(id) => setOpenId(id)} onDelete={hrAdmin ? (r) => ctx.setModal(() => (cc) => <ConfirmDelete ctx={cc} api={requisitionsApi} id={r.id} label={`${r.id} — ${r.subject || "requisition"}`} />) : undefined} emptyLabel={tab === "approvals" ? "Nothing is waiting for your approval right now." : tab === "approved" ? "No approved requisitions yet — a payment voucher appears here once HR & Admin give final approval." : tab === "all" ? (filtersOn ? "No requisitions match these filters." : "No requisitions have been raised yet.") : "You haven't raised any requisitions yet. Use “New request” to create one."} />}
+        : <ReqTable rows={tabData} showRequester={tab !== "mine"} onOpen={(id) => setOpenId(id)} onDelete={hrAdmin ? (r) => ctx.setModal(() => (cc) => <ConfirmDelete ctx={cc} api={requisitionsApi} id={r.id} label={`${r.id} — ${r.subject || "requisition"}`} />) : undefined} emptyLabel={filtersOn ? "No requisitions match these filters." : tab === "approvals" ? "Nothing is waiting for your approval right now." : tab === "approved" ? "No approved requisitions yet — a payment voucher appears here once HR & Admin give final approval." : tab === "all" ? (filtersOn ? "No requisitions match these filters." : "No requisitions have been raised yet.") : "You haven't raised any requisitions yet. Use “New request” to create one."} />}
       {open && <ReqDetail ctx={ctx} r={open} onClose={() => setOpenId(null)} />}
     </>
   );
