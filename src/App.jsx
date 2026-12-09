@@ -2419,7 +2419,21 @@ function ReqForm({ ctx, onDone }) {
   );
 }
 
-function ReqTable({ rows, showRequester, onOpen, onDelete, emptyLabel }) {
+function ReqTable({ rows, showRequester, onOpen, onDelete, emptyLabel, actionable }) {
+  // Eye button on every row: opens the request. On the Approvals list it reads
+  // "Review" and is highlighted, as the way in to approve or reject.
+  const eyeBtn = (r, compact) => {
+    const act = !!(actionable && actionable(r));
+    const title = act ? `Review ${r.id} — approve or reject` : `View ${r.id}`;
+    return act
+      ? <button type="button" title={title} aria-label={title} onClick={(e) => { e.stopPropagation(); onOpen(r.id); }}
+          style={{ display: "inline-flex", alignItems: "center", gap: 5, padding: compact ? "5px 9px" : "5px 10px", borderRadius: 999, border: "1px solid var(--accent)", background: "var(--accent-dim)", color: "var(--accent)", fontSize: 12, fontWeight: 600, cursor: "pointer", whiteSpace: "nowrap" }}
+          onMouseEnter={(e) => { e.currentTarget.style.background = "var(--accent)"; e.currentTarget.style.color = "#fff"; }}
+          onMouseLeave={(e) => { e.currentTarget.style.background = "var(--accent-dim)"; e.currentTarget.style.color = "var(--accent)"; }}><Eye size={14} />Review</button>
+      : <button type="button" title={title} aria-label={title} onClick={(e) => { e.stopPropagation(); onOpen(r.id); }}
+          style={{ border: "none", background: "none", color: "var(--muted)", cursor: "pointer", padding: compact ? 6 : 4, display: "inline-flex" }}
+          onMouseEnter={(e) => (e.currentTarget.style.color = "var(--brand)")} onMouseLeave={(e) => (e.currentTarget.style.color = "var(--muted)")}><Eye size={16} /></button>;
+  };
   const th = { fontFamily: "var(--font-mono)", fontSize: 10, letterSpacing: ".06em", textTransform: "uppercase", color: "var(--text-2)", fontWeight: 600, padding: "10px 14px", textAlign: "left", borderBottom: "1px solid var(--border)", background: "var(--surface)", whiteSpace: "nowrap" };
   const td = { padding: "11px 14px", borderBottom: "1px solid var(--border)", fontSize: 12.5, color: "var(--text)" };
   const mobile = useIsMobile();
@@ -2439,7 +2453,7 @@ function ReqTable({ rows, showRequester, onOpen, onDelete, emptyLabel }) {
               <div style={{ fontSize: 12.5, marginTop: 4 }}><span style={{ color: "var(--muted)" }}>Location: </span>{(r.location && r.location.name) || "—"}</div>
               <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginTop: 8 }}>
                 <div style={{ fontFamily: "var(--font-mono)", fontWeight: 700 }}>{reqAdjusted(r) ? <span>{fmtN(reqPayable(r))} <span style={{ fontSize: 11, color: "var(--muted)", textDecoration: "line-through", fontWeight: 400 }}>{fmtN(reqTotal(r))}</span></span> : fmtN(reqTotal(r))} <span style={{ fontSize: 11, color: "var(--muted)", fontWeight: 400 }}>UGX</span></div>
-                {onDelete && <button type="button" title="Delete requisition" onClick={(e) => { e.stopPropagation(); onDelete(r); }} style={{ border: "none", background: "none", color: "var(--muted)", cursor: "pointer", padding: 6, display: "inline-flex" }}><Trash2 size={16} /></button>}
+                <span style={{ display: "inline-flex", alignItems: "center", gap: 4 }}>{eyeBtn(r, true)}{onDelete && <button type="button" title="Delete requisition" onClick={(e) => { e.stopPropagation(); onDelete(r); }} style={{ border: "none", background: "none", color: "var(--muted)", cursor: "pointer", padding: 6, display: "inline-flex" }}><Trash2 size={16} /></button>}</span>
               </div>
             </div>
           ))}
@@ -2458,12 +2472,12 @@ function ReqTable({ rows, showRequester, onOpen, onDelete, emptyLabel }) {
             <th style={{ ...th, textAlign: "right" }}>Amount (UGX)</th>
             <th style={th}>Status</th>
             <th style={{ ...th, textAlign: "right" }}>Date</th>
-            {onDelete && <th style={{ ...th, width: 40 }}></th>}
+            <th style={{ ...th, textAlign: "center", width: onDelete ? 120 : 90 }}>Action</th>
           </tr></thead>
           <tbody>
             {rows.map((r) => (
               <tr key={r.id} onClick={() => onOpen(r.id)} style={{ cursor: "pointer" }} onMouseEnter={(e) => (e.currentTarget.style.background = "var(--surface)")} onMouseLeave={(e) => (e.currentTarget.style.background = "transparent")}>
-                <td style={{ ...td, fontFamily: "var(--font-mono)", fontSize: 11.5, color: "var(--text-2)" }}>{r.id}</td>
+                <td style={{ ...td, fontFamily: "var(--font-mono)", fontSize: 11.5, color: "var(--text-2)", whiteSpace: "nowrap" }}>{r.id}</td>
                 {showRequester && <td style={td}><div style={{ fontWeight: 600 }}>{r.requesterName || "—"}</div><div style={{ fontSize: 11, color: "var(--muted)" }}>{r.designation || ""}</div></td>}
                 <td style={{ ...td, maxWidth: 240 }}><div style={{ fontWeight: 600, whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>{r.subject || "—"}</div></td>
                 <td style={td}><span style={{ display: "inline-flex", alignItems: "center", gap: 6 }}>{(r.location && r.location.name) || "—"}{r.location && r.location.draft ? <Pill tone="warning">Draft</Pill> : null}</span></td>
@@ -2472,10 +2486,10 @@ function ReqTable({ rows, showRequester, onOpen, onDelete, emptyLabel }) {
                 ) : fmtN(reqTotal(r))}</td>
                 <td style={td}><Pill tone={reqStatusTone(r.status)}>{reqStatusLabel(r.status)}</Pill></td>
                 <td style={{ ...td, textAlign: "right", color: "var(--text-2)", whiteSpace: "nowrap" }}>{reqDate(r.createdAt)}</td>
-                {onDelete && <td style={{ ...td, textAlign: "center" }} onClick={(e) => e.stopPropagation()}><button type="button" title="Delete requisition" onClick={() => onDelete(r)} style={{ border: "none", background: "none", color: "var(--muted)", cursor: "pointer", padding: 4, display: "inline-flex" }} onMouseEnter={(e) => (e.currentTarget.style.color = "var(--danger)")} onMouseLeave={(e) => (e.currentTarget.style.color = "var(--muted)")}><Trash2 size={15} /></button></td>}
+                <td style={{ ...td, textAlign: "center", whiteSpace: "nowrap" }} onClick={(e) => e.stopPropagation()}><span style={{ display: "inline-flex", alignItems: "center", gap: 6 }}>{eyeBtn(r, false)}{onDelete && <button type="button" title="Delete requisition" onClick={() => onDelete(r)} style={{ border: "none", background: "none", color: "var(--muted)", cursor: "pointer", padding: 4, display: "inline-flex" }} onMouseEnter={(e) => (e.currentTarget.style.color = "var(--danger)")} onMouseLeave={(e) => (e.currentTarget.style.color = "var(--muted)")}><Trash2 size={15} /></button>}</span></td>
               </tr>
             ))}
-            {rows.length === 0 && <tr><td colSpan={(showRequester ? 7 : 6) + (onDelete ? 1 : 0)} style={{ ...td, textAlign: "center", color: "var(--muted)", padding: "30px 14px" }}>{emptyLabel}</td></tr>}
+            {rows.length === 0 && <tr><td colSpan={(showRequester ? 7 : 6) + 1} style={{ ...td, textAlign: "center", color: "var(--muted)", padding: "30px 14px" }}>{emptyLabel}</td></tr>}
           </tbody>
         </table>
       </div>
@@ -2890,7 +2904,7 @@ function Requisitions({ ctx }) {
       )}
       {tab === "new"
         ? <ReqForm ctx={ctx} onDone={() => setTab("mine")} />
-        : <ReqTable rows={tabData} showRequester={tab !== "mine"} onOpen={(id) => setOpenId(id)} onDelete={hrAdmin ? (r) => ctx.setModal(() => (cc) => <ConfirmDelete ctx={cc} api={requisitionsApi} id={r.id} label={`${r.id} — ${r.subject || "requisition"}`} />) : undefined} emptyLabel={filtersOn ? "No requisitions match these filters." : tab === "approvals" ? "Nothing is waiting for your approval right now." : tab === "approved" ? "No approved requisitions yet — a payment voucher appears here once HR & Admin give final approval." : tab === "all" ? (filtersOn ? "No requisitions match these filters." : "No requisitions have been raised yet.") : "You haven't raised any requisitions yet. Use “New request” to create one."} />}
+        : <ReqTable rows={tabData} showRequester={tab !== "mine"} onOpen={(id) => setOpenId(id)} actionable={tab === "approvals" ? (r) => r.status === "pending_admin" || r.status === "pending_supervisor" : undefined} onDelete={hrAdmin ? (r) => ctx.setModal(() => (cc) => <ConfirmDelete ctx={cc} api={requisitionsApi} id={r.id} label={`${r.id} — ${r.subject || "requisition"}`} />) : undefined} emptyLabel={filtersOn ? "No requisitions match these filters." : tab === "approvals" ? "Nothing is waiting for your approval right now." : tab === "approved" ? "No approved requisitions yet — a payment voucher appears here once HR & Admin give final approval." : tab === "all" ? (filtersOn ? "No requisitions match these filters." : "No requisitions have been raised yet.") : "You haven't raised any requisitions yet. Use “New request” to create one."} />}
       {open && <ReqDetail ctx={ctx} r={open} onClose={() => setOpenId(null)} />}
     </>
   );
