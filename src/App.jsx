@@ -1,4 +1,5 @@
 import React, { useEffect, useMemo, useRef, useState } from "react";
+import { createPortal } from "react-dom";
 import {
   LayoutDashboard, Users, CalendarDays, Clock, Wallet, Star, Plus, Check, X, Menu,
   Search, Pencil, Trash2, Printer, FileText, FileBarChart, Building2, Phone, Mail, MapPin,
@@ -236,7 +237,10 @@ function Modal({ title, sub, onClose, children, footer, wide }) {
     document.addEventListener("keydown", h);
     return () => document.removeEventListener("keydown", h);
   }, [onClose]);
-  return (
+  // Rendered into <body> so the dialog is always centred on the screen. Inside a
+  // page, an animated/transformed ancestor makes "fixed" relative to the whole
+  // (long) page, which pushed dialogs far down a list such as Requisitions.
+  return createPortal(
     <div onMouseDown={(e) => e.target === e.currentTarget && onClose()}
       style={{ position: "fixed", inset: 0, background: "rgba(4,8,12,.6)", backdropFilter: "blur(3px)", display: "grid", placeItems: "center", padding: 24, zIndex: 100 }}>
       <div className="gla-pop" style={{ background: "var(--bg-elevated)", border: "1px solid var(--border)", borderRadius: 16, boxShadow: "var(--shadow-lg)", width: `min(${wide ? 820 : 640}px, 100%)`, maxHeight: "90vh", display: "flex", flexDirection: "column" }}>
@@ -254,7 +258,8 @@ function Modal({ title, sub, onClose, children, footer, wide }) {
           </div>
         )}
       </div>
-    </div>
+    </div>,
+    document.body,
   );
 }
 
@@ -2680,7 +2685,7 @@ function ReqDetail({ ctx, r, onClose }) {
         </div>
         <div><ReqWorkflowMap r={r} /></div>
       </div>
-      {preview && (
+      {preview && createPortal(
         <div onClick={() => setPreview(null)} style={{ position: "fixed", inset: 0, zIndex: 120, background: "rgba(0,0,0,.88)", display: "grid", placeItems: "center", padding: 24 }}>
           <img src={preview.dataUrl} alt={preview.name} style={{ maxWidth: "95%", maxHeight: "86%", objectFit: "contain", borderRadius: 8 }} />
           <div style={{ position: "fixed", top: 18, right: 22, display: "flex", gap: 12, alignItems: "center" }}>
@@ -2688,7 +2693,8 @@ function ReqDetail({ ctx, r, onClose }) {
             <button onClick={(e) => { e.stopPropagation(); setPreview(null); }} style={{ background: "rgba(255,255,255,.16)", color: "#fff", border: "none", borderRadius: 8, padding: "6px 11px", cursor: "pointer", display: "inline-flex", alignItems: "center", gap: 6, fontSize: 13, fontWeight: 600 }}><X size={16} />Close</button>
           </div>
           <div style={{ position: "fixed", bottom: 20, left: 0, right: 0, textAlign: "center", color: "rgba(255,255,255,.82)", fontSize: 12.5 }}>{preview.name}</div>
-        </div>
+        </div>,
+        document.body,
       )}
     </Modal>
   );

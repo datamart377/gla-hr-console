@@ -80,8 +80,8 @@ input, select, textarea { font-family: inherit; }
 
 @keyframes gla-fade { from { opacity: 0; transform: translateY(4px); } to { opacity: 1; transform: none; } }
 @keyframes gla-pop { from { opacity: 0; transform: scale(0.97); } to { opacity: 1; transform: none; } }
-.gla-fade { animation: gla-fade 0.18s ease both; }
-.gla-pop { animation: gla-pop 0.16s ease both; }
+.gla-fade { animation: gla-fade 0.18s ease backwards; }
+.gla-pop { animation: gla-pop 0.16s ease backwards; }
 
 @keyframes gla-spin { to { transform: rotate(360deg); } }
 .gla-spin { animation: gla-spin 0.9s linear infinite; }
