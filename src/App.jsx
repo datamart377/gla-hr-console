@@ -2419,11 +2419,7 @@ function ReqForm({ ctx, onDone }) {
   );
 }
 
-function ReqTable({ rows, showRequester, onOpen, onDelete, emptyLabel, selected, onToggle, onToggleAll }) {
-  const selectable = !!(selected && onToggle);
-  const allOn = selectable && rows.length > 0 && rows.every((r) => selected.has(r.id));
-  const someOn = selectable && rows.some((r) => selected.has(r.id));
-  const boxStyle = { width: 16, height: 16, cursor: "pointer", accentColor: "var(--brand)" };
+function ReqTable({ rows, showRequester, onOpen, onDelete, emptyLabel }) {
   const th = { fontFamily: "var(--font-mono)", fontSize: 10, letterSpacing: ".06em", textTransform: "uppercase", color: "var(--text-2)", fontWeight: 600, padding: "10px 14px", textAlign: "left", borderBottom: "1px solid var(--border)", background: "var(--surface)", whiteSpace: "nowrap" };
   const td = { padding: "11px 14px", borderBottom: "1px solid var(--border)", fontSize: 12.5, color: "var(--text)" };
   const mobile = useIsMobile();
@@ -2433,10 +2429,9 @@ function ReqTable({ rows, showRequester, onOpen, onDelete, emptyLabel, selected,
         {rows.length === 0
           ? <div style={{ padding: "30px 16px", textAlign: "center", color: "var(--muted)", fontSize: 13 }}>{emptyLabel}</div>
           : rows.map((r) => (
-            <div key={r.id} onClick={() => onOpen(r.id)} style={{ padding: "14px 16px", borderBottom: "1px solid var(--border)", cursor: "pointer", background: selectable && selected.has(r.id) ? "var(--accent-dim)" : undefined }}>
+            <div key={r.id} onClick={() => onOpen(r.id)} style={{ padding: "14px 16px", borderBottom: "1px solid var(--border)", cursor: "pointer" }}>
               <div style={{ display: "flex", justifyContent: "space-between", gap: 10, alignItems: "flex-start" }}>
-                {selectable && <input type="checkbox" aria-label={`Select ${r.id}`} checked={selected.has(r.id)} onClick={(e) => e.stopPropagation()} onChange={() => onToggle(r.id)} style={{ ...boxStyle, marginTop: 3, flex: "none" }} />}
-                <div style={{ fontWeight: 700, fontSize: 14, minWidth: 0, flex: 1 }}>{r.subject || "—"}</div>
+                <div style={{ fontWeight: 700, fontSize: 14, minWidth: 0 }}>{r.subject || "—"}</div>
                 <Pill tone={reqStatusTone(r.status)}>{reqStatusLabel(r.status)}</Pill>
               </div>
               <div style={{ fontFamily: "var(--font-mono)", fontSize: 11, color: "var(--text-2)", marginTop: 3 }}>{r.id} · {reqDate(r.createdAt)}</div>
@@ -2456,7 +2451,6 @@ function ReqTable({ rows, showRequester, onOpen, onDelete, emptyLabel, selected,
       <div style={{ overflowX: "auto" }}>
         <table style={{ width: "100%", borderCollapse: "collapse" }}>
           <thead><tr>
-            {selectable && <th style={{ ...th, width: 36, paddingRight: 0 }}><input type="checkbox" aria-label="Select all shown" checked={allOn} ref={(el) => { if (el) el.indeterminate = someOn && !allOn; }} onChange={() => onToggleAll && onToggleAll(!allOn)} style={boxStyle} disabled={!rows.length} /></th>}
             <th style={th}>Ref</th>
             {showRequester && <th style={th}>Requester</th>}
             <th style={th}>Subject</th>
@@ -2468,8 +2462,7 @@ function ReqTable({ rows, showRequester, onOpen, onDelete, emptyLabel, selected,
           </tr></thead>
           <tbody>
             {rows.map((r) => (
-              <tr key={r.id} onClick={() => onOpen(r.id)} style={{ cursor: "pointer", background: selectable && selected.has(r.id) ? "var(--accent-dim)" : "transparent" }} onMouseEnter={(e) => (e.currentTarget.style.background = "var(--surface)")} onMouseLeave={(e) => (e.currentTarget.style.background = selectable && selected.has(r.id) ? "var(--accent-dim)" : "transparent")}>
-                {selectable && <td style={{ ...td, paddingRight: 0 }} onClick={(e) => e.stopPropagation()}><input type="checkbox" aria-label={`Select ${r.id}`} checked={selected.has(r.id)} onChange={() => onToggle(r.id)} style={boxStyle} /></td>}
+              <tr key={r.id} onClick={() => onOpen(r.id)} style={{ cursor: "pointer" }} onMouseEnter={(e) => (e.currentTarget.style.background = "var(--surface)")} onMouseLeave={(e) => (e.currentTarget.style.background = "transparent")}>
                 <td style={{ ...td, fontFamily: "var(--font-mono)", fontSize: 11.5, color: "var(--text-2)" }}>{r.id}</td>
                 {showRequester && <td style={td}><div style={{ fontWeight: 600 }}>{r.requesterName || "—"}</div><div style={{ fontSize: 11, color: "var(--muted)" }}>{r.designation || ""}</div></td>}
                 <td style={{ ...td, maxWidth: 240 }}><div style={{ fontWeight: 600, whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>{r.subject || "—"}</div></td>
@@ -2482,7 +2475,7 @@ function ReqTable({ rows, showRequester, onOpen, onDelete, emptyLabel, selected,
                 {onDelete && <td style={{ ...td, textAlign: "center" }} onClick={(e) => e.stopPropagation()}><button type="button" title="Delete requisition" onClick={() => onDelete(r)} style={{ border: "none", background: "none", color: "var(--muted)", cursor: "pointer", padding: 4, display: "inline-flex" }} onMouseEnter={(e) => (e.currentTarget.style.color = "var(--danger)")} onMouseLeave={(e) => (e.currentTarget.style.color = "var(--muted)")}><Trash2 size={15} /></button></td>}
               </tr>
             ))}
-            {rows.length === 0 && <tr><td colSpan={(showRequester ? 7 : 6) + (onDelete ? 1 : 0) + (selectable ? 1 : 0)} style={{ ...td, textAlign: "center", color: "var(--muted)", padding: "30px 14px" }}>{emptyLabel}</td></tr>}
+            {rows.length === 0 && <tr><td colSpan={(showRequester ? 7 : 6) + (onDelete ? 1 : 0)} style={{ ...td, textAlign: "center", color: "var(--muted)", padding: "30px 14px" }}>{emptyLabel}</td></tr>}
           </tbody>
         </table>
       </div>
@@ -2490,86 +2483,7 @@ function ReqTable({ rows, showRequester, onOpen, onDelete, emptyLabel, selected,
   );
 }
 
-// Approve or reject many pending requisitions in one go. Each request moves to
-// its next stage (supervisor → HR & Admin, HR & Admin → approved) at the
-// requested amount; a rejection needs one reason, recorded on every request.
-function ReqBulkAction({ ctx, mode, rows, onClose, onFinished }) {
-  const me = ctx.currentEmp || {};
-  const myId = me.id || (ctx.auth && ctx.auth.empId);
-  const actorName = `${me.firstName || ""} ${me.lastName || ""}`.trim() || (ctx.auth && ctx.auth.name) || "";
-  const [note, setNote] = useState("");
-  const [running, setRunning] = useState(false);
-  const [done, setDone] = useState(0);
-  const [result, setResult] = useState(null); // { ok, failed: [{ r, msg }] }
-  const reject = mode === "reject";
-  const total = rows.reduce((a, r) => a + reqTotal(r), 0);
-  const atSup = rows.filter((r) => r.status === "pending_supervisor").length;
-  const atAdmin = rows.filter((r) => r.status === "pending_admin").length;
-  const run = async () => {
-    if (reject && !note.trim()) return alert("Add a short reason for rejecting — it is recorded on each request.");
-    setRunning(true); setDone(0);
-    let ok = 0; const failed = [];
-    for (const r of rows) {
-      const status = reject ? "rejected" : r.status === "pending_admin" ? "approved" : "pending_admin";
-      try { await requisitionsApi.update(r.id, { status, note: note.trim(), _actor: { id: myId, name: actorName } }); ok++; }
-      catch (e) { failed.push({ r, msg: (e && e.message) || "Couldn't update" }); }
-      setDone((d) => d + 1);
-    }
-    try { await ctx.reload(); } catch { /* list refreshes on next load */ }
-    setRunning(false); setResult({ ok, failed });
-    if (onFinished) onFinished();
-  };
-  const verb = reject ? "Reject" : "Approve";
-  const tone = reject ? { background: "var(--danger)", color: "#fff", borderColor: "var(--danger)" } : { background: "var(--success)", color: "#fff", borderColor: "var(--success)" };
-  return (
-    <Modal title={`${verb} ${rows.length} requisition${rows.length === 1 ? "" : "s"}`} sub={`UGX ${fmtN(total)} requested in total`} onClose={running ? () => {} : onClose}
-      footer={result
-        ? <Btn variant="primary" onClick={onClose}>Done</Btn>
-        : <><Btn onClick={onClose} disabled={running}>Cancel</Btn><Btn onClick={run} disabled={running || (reject && !note.trim())} style={tone}>{reject ? <X size={15} /> : <Check size={15} />}{running ? `${reject ? "Rejecting" : "Approving"} ${done} of ${rows.length}…` : `${verb} ${rows.length}`}</Btn></>}>
-      {result ? (
-        <div style={{ display: "flex", flexDirection: "column", gap: 12, fontSize: 13 }}>
-          <div style={{ display: "flex", alignItems: "center", gap: 8, color: result.failed.length ? "var(--warning)" : "var(--success)", fontWeight: 600 }}>
-            {result.failed.length ? <AlertTriangle size={17} /> : <Check size={17} />}
-            {result.ok} of {rows.length} {reject ? "rejected" : "approved"}{result.failed.length ? ` · ${result.failed.length} not changed` : ""}.
-          </div>
-          {result.failed.length > 0 && (
-            <div style={{ border: "1px solid var(--border)", borderRadius: 10, maxHeight: 220, overflowY: "auto" }}>
-              {result.failed.map(({ r, msg }) => (
-                <div key={r.id} style={{ padding: "8px 12px", borderBottom: "1px solid var(--border)", fontSize: 12.5 }}>
-                  <b className="mono">{r.id}</b> · {r.subject || "—"}<div style={{ color: "var(--danger)", fontSize: 12 }}>{msg}</div>
-                </div>
-              ))}
-            </div>
-          )}
-        </div>
-      ) : (
-        <div style={{ display: "flex", flexDirection: "column", gap: 14, fontSize: 13, color: "var(--text-2)" }}>
-          <div style={{ border: "1px solid var(--border)", borderRadius: 10, maxHeight: 210, overflowY: "auto" }}>
-            {rows.map((r) => (
-              <div key={r.id} style={{ display: "flex", gap: 10, padding: "7px 12px", borderBottom: "1px solid var(--border)", fontSize: 12.5 }}>
-                <span className="mono" style={{ color: "var(--text-2)", flex: "none" }}>{r.id}</span>
-                <span style={{ flex: 1, minWidth: 0, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap", color: "var(--text)" }}>{r.requesterName || "—"} — {r.subject || "—"}</span>
-                <span className="mono" style={{ flex: "none", color: "var(--text)" }}>{fmtN(reqTotal(r))}</span>
-              </div>
-            ))}
-          </div>
-          {!reject && (
-            <div style={{ lineHeight: 1.5 }}>
-              {atAdmin > 0 && <div>• {atAdmin} awaiting HR &amp; Admin will get <b style={{ color: "var(--text)" }}>final approval at the requested amount</b>.</div>}
-              {atSup > 0 && <div>• {atSup} awaiting supervisor review will move on to <b style={{ color: "var(--text)" }}>HR &amp; Admin</b>.</div>}
-              <div style={{ marginTop: 6, fontSize: 12, color: "var(--muted)" }}>To change an amount, open that requisition and approve it on its own.</div>
-            </div>
-          )}
-          <Field label={reject ? "Reason for rejecting (required)" : "Approval note (optional)"}>
-            <Input value={note} onChange={(e) => setNote(e.target.value)} placeholder={reject ? "Recorded on each request" : "Added to each request's history"} disabled={running} />
-          </Field>
-        </div>
-      )}
-    </Modal>
-  );
-}
-
-function ReqDetail({ ctx, r, onClose, onDone, onSkip, reviewLabel }) {
+function ReqDetail({ ctx, r, onClose }) {
   const isMobile = useIsMobile();
   const me = ctx.currentEmp || {};
   const role = me.roleId || (ctx.auth && ctx.auth.role) || "staff";
@@ -2645,7 +2559,7 @@ function ReqDetail({ ctx, r, onClose, onDone, onSkip, reviewLabel }) {
     try {
       await requisitionsApi.update(r.id, { status, note, _actor: { id: myId, name: actorName }, ...extra });
       await ctx.reload();
-      (onDone || onClose)();
+      onClose();
     } catch (e) { alert("Couldn't update the requisition.\n\n" + (e && e.message ? e.message : "")); setBusy(false); }
   };
   const approve = () => act(canL2 ? "approved" : "pending_admin", canL2 ? { approvedAmount: amtNum } : {});
@@ -2663,11 +2577,11 @@ function ReqDetail({ ctx, r, onClose, onDone, onSkip, reviewLabel }) {
   const greenBtn = { background: "var(--success)", color: "#fff", borderColor: "var(--success)" };
   const redBtn = { background: "var(--danger)", color: "#fff", borderColor: "var(--danger)" };
   return (
-    <Modal wide title={r.subject || "Requisition"} sub={`${r.id} · raised ${reqDate(r.createdAt)}${reviewLabel ? ` · ${reviewLabel}` : ""}`} onClose={onClose}
+    <Modal wide title={r.subject || "Requisition"} sub={`${r.id} · raised ${reqDate(r.createdAt)}`} onClose={onClose}
       footer={canAct ? (
         rejecting
           ? <><Btn onClick={() => setRejecting(false)}>Back</Btn><Btn disabled={busy} onClick={reject} style={redBtn}><X size={15} />Confirm rejection</Btn></>
-          : <>{onSkip && <Btn onClick={onSkip} style={{ marginRight: "auto" }}>Skip for now</Btn>}<Btn onClick={() => setRejecting(true)} style={redBtn}><X size={15} />Reject</Btn><Btn disabled={busy} onClick={approve} style={greenBtn}><Check size={15} />{canL2 ? (amtNum !== total ? "Approve (adjusted)" : "Approve (final)") : "Approve"}</Btn></>
+          : <><Btn onClick={() => setRejecting(true)} style={redBtn}><X size={15} />Reject</Btn><Btn disabled={busy} onClick={approve} style={greenBtn}><Check size={15} />{canL2 ? (amtNum !== total ? "Approve (adjusted)" : "Approve (final)") : "Approve"}</Btn></>
       ) : (
         paying
           ? <><Btn onClick={() => setPaying(false)}>Back</Btn><Btn disabled={busy || !fundSource} variant="primary" onClick={markPaid} style={greenBtn}><Check size={15} />Confirm paid</Btn></>
@@ -2808,11 +2722,6 @@ function Requisitions({ ctx }) {
   const [tab, setTab] = useState("mine");
   const [openId, setOpenId] = useState(null);
   const open = openId ? all.find((r) => r.id === openId) : null;
-  // Bulk action on the Approvals list: tick requests (or none = everything
-  // shown), then approve/reject them together, or step through them one by one.
-  const [sel, setSel] = useState(() => new Set());
-  const [bulk, setBulk] = useState(null);     // { mode: "approve" | "reject", rows }
-  const [review, setReview] = useState(null); // { ids: [...] } — step-through order
   const tabs = [
     ["mine", "My requests", mine.length],
     ["new", "New request", null],
@@ -2837,7 +2746,7 @@ function Requisitions({ ctx }) {
   const [fSort, setFSort] = useState("newest");
   const clearFilters = () => { setFQ(""); setFStaff(""); setFBrand(""); setFLoc(""); setFStatus(""); setFFrom(""); setFTo(""); setFSort("newest"); };
   // Each tab has its own options (stages, staff, sites), so start each tab clean.
-  useEffect(() => { clearFilters(); setSel(new Set()); setReview(null); }, [tab]);
+  useEffect(() => { clearFilters(); }, [tab]);
   const brandById = useMemo(() => { const m = new Map(); (getGeofences() || []).forEach((g) => { if (g && g.id) m.set(g.id, g.brand || ""); }); return m; }, [all.length]);
   const locName = (r) => (r.location && r.location.name) || "—";
   const reqBrand = (r) => {
@@ -2967,45 +2876,10 @@ function Requisitions({ ctx }) {
           )}
         </Card>
       )}
-      {tab === "approvals" && tabData.length > 0 && (() => {
-        const picked = tabData.filter((r) => sel.has(r.id));
-        const target = picked.length ? picked : tabData;
-        const total = target.reduce((a, r) => a + reqTotal(r), 0);
-        const greenBtn = { background: "var(--success)", color: "#fff", borderColor: "var(--success)" };
-        return (
-          <div style={{ display: "flex", alignItems: "center", gap: 12, flexWrap: "wrap", padding: "12px 16px", marginBottom: 14, borderRadius: 12, border: "1px solid var(--accent)", background: "var(--accent-dim)" }}>
-            <ClipboardCheck size={18} style={{ color: "var(--accent)", flex: "none" }} />
-            <div style={{ flex: 1, minWidth: 220, fontSize: 13, color: "var(--text)" }}>
-              {picked.length
-                ? <><b>{picked.length} selected</b> · UGX {fmtN(total)} <button type="button" onClick={() => setSel(new Set())} style={{ border: "none", background: "none", color: "var(--brand)", cursor: "pointer", fontSize: 12.5, padding: 0, marginLeft: 6, textDecoration: "underline" }}>Clear selection</button></>
-                : <><b>{tabData.length} requisition{tabData.length === 1 ? "" : "s"} awaiting your action</b>{filtersOn ? " (filtered)" : ""} · UGX {fmtN(total)}</>}
-              <div style={{ fontSize: 11.5, color: "var(--text-2)", marginTop: 2 }}>Tick rows to act on some of them, or act on everything shown.</div>
-            </div>
-            <Btn size="sm" onClick={() => { const ids = target.map((r) => r.id); setReview({ ids }); setOpenId(ids[0]); }}><Eye size={14} />Review one by one</Btn>
-            <Btn size="sm" variant="danger" onClick={() => setBulk({ mode: "reject", rows: target })}><X size={14} />Reject {picked.length ? "selected" : "all"} ({target.length})</Btn>
-            <Btn size="sm" onClick={() => setBulk({ mode: "approve", rows: target })} style={greenBtn}><Check size={14} />Approve {picked.length ? "selected" : "all"} ({target.length})</Btn>
-          </div>
-        );
-      })()}
       {tab === "new"
         ? <ReqForm ctx={ctx} onDone={() => setTab("mine")} />
-        : <ReqTable rows={tabData} showRequester={tab !== "mine"} onOpen={(id) => setOpenId(id)}
-            {...(tab === "approvals" ? {
-              selected: sel,
-              onToggle: (id) => setSel((cur) => { const n = new Set(cur); n.has(id) ? n.delete(id) : n.add(id); return n; }),
-              onToggleAll: (on) => setSel(on ? new Set(tabData.map((r) => r.id)) : new Set()),
-            } : {})} onDelete={hrAdmin ? (r) => ctx.setModal(() => (cc) => <ConfirmDelete ctx={cc} api={requisitionsApi} id={r.id} label={`${r.id} — ${r.subject || "requisition"}`} />) : undefined} emptyLabel={filtersOn ? "No requisitions match these filters." : tab === "approvals" ? "Nothing is waiting for your approval right now." : tab === "approved" ? "No approved requisitions yet — a payment voucher appears here once HR & Admin give final approval." : tab === "all" ? (filtersOn ? "No requisitions match these filters." : "No requisitions have been raised yet.") : "You haven't raised any requisitions yet. Use “New request” to create one."} />}
-      {open && (() => {
-        if (!review) return <ReqDetail key={open.id} ctx={ctx} r={open} onClose={() => setOpenId(null)} />;
-        const idx = review.ids.indexOf(open.id);
-        const next = () => {
-          const nxt = review.ids[idx + 1];
-          if (nxt) setOpenId(nxt); else { setOpenId(null); setReview(null); }
-        };
-        const stop = () => { setOpenId(null); setReview(null); };
-        return <ReqDetail key={open.id} ctx={ctx} r={open} onClose={stop} onDone={next} onSkip={idx < review.ids.length - 1 ? next : undefined} reviewLabel={`reviewing ${idx + 1} of ${review.ids.length}`} />;
-      })()}
-      {bulk && <ReqBulkAction ctx={ctx} mode={bulk.mode} rows={bulk.rows} onClose={() => setBulk(null)} onFinished={() => setSel(new Set())} />}
+        : <ReqTable rows={tabData} showRequester={tab !== "mine"} onOpen={(id) => setOpenId(id)} onDelete={hrAdmin ? (r) => ctx.setModal(() => (cc) => <ConfirmDelete ctx={cc} api={requisitionsApi} id={r.id} label={`${r.id} — ${r.subject || "requisition"}`} />) : undefined} emptyLabel={filtersOn ? "No requisitions match these filters." : tab === "approvals" ? "Nothing is waiting for your approval right now." : tab === "approved" ? "No approved requisitions yet — a payment voucher appears here once HR & Admin give final approval." : tab === "all" ? (filtersOn ? "No requisitions match these filters." : "No requisitions have been raised yet.") : "You haven't raised any requisitions yet. Use “New request” to create one."} />}
+      {open && <ReqDetail ctx={ctx} r={open} onClose={() => setOpenId(null)} />}
     </>
   );
 }
