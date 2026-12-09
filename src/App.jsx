@@ -2701,6 +2701,7 @@ function ReqDetail({ ctx, r, onClose }) {
 }
 
 function Requisitions({ ctx }) {
+  const isMobile = useIsMobile();
   const me = ctx.currentEmp || {};
   const myId = me.id || (ctx.auth && ctx.auth.empId) || "";
   const role = me.roleId || (ctx.auth && ctx.auth.role) || "staff";
@@ -2850,20 +2851,31 @@ function Requisitions({ ctx }) {
         )}
       </div>
       {canFilter && (
-        <Card style={{ padding: "12px 14px", marginBottom: 14 }}>
-          <div style={{ display: "flex", gap: 10, flexWrap: "wrap", alignItems: "flex-end" }}>
-            <Field label="Search"><div style={{ position: "relative" }}><Search size={14} style={{ position: "absolute", left: 10, top: "50%", transform: "translateY(-50%)", color: "var(--muted)" }} /><Input value={fQ} onChange={(e) => setFQ(e.target.value)} placeholder="Ref, subject, requester…" style={{ paddingLeft: 30, minWidth: 210 }} /></div></Field>
-            <Field label="Staff member"><Select value={fStaff} onChange={(e) => setFStaff(e.target.value)} style={{ minWidth: 190 }} options={[{ value: "", label: `All staff (${staffOptions.length})` }, ...staffOptions.map((o) => ({ value: o.value, label: `${o.label} (${o.n})` }))]} /></Field>
-            <Field label="Client"><Select value={fBrand} onChange={(e) => { setFBrand(e.target.value); setFLoc(""); }} style={{ minWidth: 150 }} options={[{ value: "", label: "All clients" }, ...brandOptions.map((o) => ({ value: o.value, label: `${o.label} (${o.n})` }))]} /></Field>
-            <Field label="Location"><Select value={fLoc} onChange={(e) => setFLoc(e.target.value)} style={{ minWidth: 180, maxWidth: 260 }} options={[{ value: "", label: `All locations (${locOptions.length})` }, ...locOptions.map((o) => ({ value: o.value, label: `${o.label} (${o.n})` }))]} /></Field>
-            {statusOptions.length > 1 && <Field label={tab === "approvals" ? "Stage" : "Status"}><Select value={fStatus} onChange={(e) => setFStatus(e.target.value)} options={[{ value: "", label: tab === "approvals" ? "All stages" : "All statuses" }, ...statusOptions.map((o) => ({ value: o.value, label: `${o.label} (${o.n})` }))]} /></Field>}
-            <Field label="From"><Input type="date" value={fFrom} max={fTo || undefined} onChange={(e) => setFFrom(e.target.value)} /></Field>
-            <Field label="To"><Input type="date" value={fTo} min={fFrom || undefined} onChange={(e) => setFTo(e.target.value)} /></Field>
-            <Field label="Sort by"><Select value={fSort} onChange={(e) => setFSort(e.target.value)} options={[{ value: "newest", label: "Newest first" }, { value: "oldest", label: "Oldest first" }, { value: "amountDesc", label: "Amount: high to low" }, { value: "amountAsc", label: "Amount: low to high" }]} /></Field>
-            {(filtersOn || fSort !== "newest") && <Btn size="sm" onClick={clearFilters} style={{ marginBottom: 2 }}><X size={13} />Clear</Btn>}
-            <div style={{ flex: 1 }} />
-            <div style={{ fontSize: 12, color: "var(--muted)", marginBottom: 6, textAlign: "right" }}>{tabData.length} of {baseData.length} shown<br /><span className="mono" style={{ color: "var(--text-2)" }}>UGX {fmtN(reportTotal)}</span></div>
-          </div>
+        <Card style={{ padding: "10px 12px", marginBottom: 14 }}>
+          {(() => {
+            // One compact row on desktop: every control shares the width; the
+            // count and total sit in the last cell. Wraps on phones.
+            const fc = { padding: "6px 8px", fontSize: 12.5, minWidth: 0, width: "100%", height: 32, boxSizing: "border-box" };
+            const lbl = (t, el) => <div style={{ display: "flex", flexDirection: "column", gap: 4, minWidth: 0 }}><label style={{ ...labelStyle, fontSize: 11, whiteSpace: "nowrap" }}>{t}</label>{el}</div>;
+            const showStage = statusOptions.length > 1;
+            const cols = ["minmax(0,1.35fr)", "minmax(0,1.15fr)", "minmax(0,1fr)", "minmax(0,1.3fr)", ...(showStage ? ["minmax(0,1.1fr)"] : []), "minmax(116px,.9fr)", "minmax(116px,.9fr)", "minmax(92px,.8fr)", "auto"].join(" ");
+            return (
+              <div style={isMobile ? { display: "grid", gridTemplateColumns: "1fr 1fr", gap: 8 } : { display: "grid", gridTemplateColumns: cols, gap: 8, alignItems: "end" }}>
+                {lbl("Search", <div style={{ position: "relative" }}><Search size={13} style={{ position: "absolute", left: 8, top: "50%", transform: "translateY(-50%)", color: "var(--muted)" }} /><Input value={fQ} onChange={(e) => setFQ(e.target.value)} placeholder="Ref, subject, name…" style={{ ...fc, paddingLeft: 26 }} /></div>)}
+                {lbl("Staff member", <Select value={fStaff} onChange={(e) => setFStaff(e.target.value)} style={fc} options={[{ value: "", label: `All (${staffOptions.length})` }, ...staffOptions.map((o) => ({ value: o.value, label: `${o.label} (${o.n})` }))]} />)}
+                {lbl("Client", <Select value={fBrand} onChange={(e) => { setFBrand(e.target.value); setFLoc(""); }} style={fc} options={[{ value: "", label: "All" }, ...brandOptions.map((o) => ({ value: o.value, label: `${o.label} (${o.n})` }))]} />)}
+                {lbl("Location", <Select value={fLoc} onChange={(e) => setFLoc(e.target.value)} style={fc} options={[{ value: "", label: `All (${locOptions.length})` }, ...locOptions.map((o) => ({ value: o.value, label: `${o.label} (${o.n})` }))]} />)}
+                {showStage && lbl(tab === "approvals" ? "Stage" : "Status", <Select value={fStatus} onChange={(e) => setFStatus(e.target.value)} style={fc} options={[{ value: "", label: "All" }, ...statusOptions.map((o) => ({ value: o.value, label: `${o.label} (${o.n})` }))]} />)}
+                {lbl("From", <Input type="date" value={fFrom} max={fTo || undefined} onChange={(e) => setFFrom(e.target.value)} style={fc} />)}
+                {lbl("To", <Input type="date" value={fTo} min={fFrom || undefined} onChange={(e) => setFTo(e.target.value)} style={fc} />)}
+                {lbl("Sort by", <Select value={fSort} onChange={(e) => setFSort(e.target.value)} style={fc} options={[{ value: "newest", label: "Newest" }, { value: "oldest", label: "Oldest" }, { value: "amountDesc", label: "Amount ↓" }, { value: "amountAsc", label: "Amount ↑" }]} />)}
+                <div style={{ display: "flex", alignItems: "center", gap: 8, justifyContent: "flex-end", gridColumn: isMobile ? "1 / -1" : "auto", paddingBottom: 2 }}>
+                  {(filtersOn || fSort !== "newest") && <Btn size="sm" onClick={clearFilters} title="Clear filters"><X size={13} />Clear</Btn>}
+                  <div style={{ fontSize: 11.5, color: "var(--muted)", textAlign: "right", lineHeight: 1.35, whiteSpace: "nowrap" }}>{tabData.length} of {baseData.length}<br /><span className="mono" style={{ color: "var(--text-2)" }}>UGX {fmtN(reportTotal)}</span></div>
+                </div>
+              </div>
+            );
+          })()}
           {staffName && (
             <div style={{ display: "flex", gap: 18, flexWrap: "wrap", marginTop: 12, paddingTop: 12, borderTop: "1px solid var(--border)", fontSize: 12.5, color: "var(--text-2)" }}>
               <span><b style={{ color: "var(--text)" }}>{staffName}</b>{staffEmp && staffEmp.jobTitle ? ` · ${staffEmp.jobTitle}` : ""}</span>
