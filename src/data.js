@@ -114,6 +114,7 @@ export const REPEATER_SCHEMAS = {
     { key: "type", label: "Type", type: "select", options: QUALIFICATION_TYPES },
     { key: "highest", label: "Highest?", type: "select", options: ["No", "Yes"] },
     { key: "status", label: "Status", type: "select", options: APPROVAL_STATES },
+    { key: "document", label: "Certificate / transcript", type: "file", width: 2 },
   ],
   bankDetails: [
     { key: "bankName", label: "Bank", width: 2 },

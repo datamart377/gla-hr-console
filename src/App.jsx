@@ -8286,11 +8286,34 @@ const qualStatusTone = { "Pending Approval": "warning", Approved: "success", Rej
 
 function StaffFile({ ctx, id, onBack, backLabel = "Employees" }) {
   const e = ctx.empById(id);
+  // List data carries attachment names only; fetch the full record for the bytes.
+  const [fullQuals, setFullQuals] = useState(null);
+  const [docErr, setDocErr] = useState("");
+  const needsDocs = !!(e && (e.academicQualifications || []).some((q) => isDocValue(q.document) && !q.document.dataUrl));
+  const docSig = e ? (e.academicQualifications || []).map((q) => (isDocValue(q.document) ? q.document.name + q.document.size : "")).join("|") : "";
+  useEffect(() => {
+    let alive = true;
+    setFullQuals(null); setDocErr("");
+    if (!needsDocs) return;
+    (async () => {
+      try { const full = await employeesApi.get(id); if (alive && full) setFullQuals(full.academicQualifications || []); }
+      catch { if (alive) setDocErr("Couldn't load the attached documents. Check your connection and try again."); }
+    })();
+    return () => { alive = false; };
+  }, [id, needsDocs, docSig]);
   if (!e) return <Card pad><div style={{ padding: 24, color: "var(--muted)" }}>Staff member not found.</div></Card>;
   const back = onBack || (() => ctx.setView("employees"));
   const ps = derivePayslip(e);
   const openEdit = () => ctx.setModal(() => (cc) => <EmployeeForm ctx={cc} id={e.id} />);
-  const viewDoc = () => alert("Document preview isn’t available in this demo prototype.");
+  const docFor = (q, i) => {
+    const d = q && q.document;
+    if (!isDocValue(d)) return null;
+    if (d.dataUrl) return d;
+    const same = (x) => isDocValue(x) && x.name === d.name && (Number(x.size) || 0) === (Number(d.size) || 0);
+    const docs = (fullQuals || []).map((x) => x && x.document);
+    const f = same(docs[i]) ? docs[i] : docs.find(same);
+    return f && f.dataUrl ? f : { ...d, pending: !docErr };
+  };
 
   const exportPdf = () => {
     const or = e.origin || {}, re = e.residence || {}, co = e.contact || {}, tm = e.terms || {};
@@ -8462,7 +8485,16 @@ function StaffFile({ ctx, id, onBack, backLabel = "Employees" }) {
                     <div><b style={{ color: "var(--text)" }}>Institution:</b> {na(q.institution)}</div>
                     <div><b style={{ color: "var(--text)" }}>Award Date:</b> {fmtDateLong(q.awardDate)}</div>
                     {q.highest !== "" && q.highest != null && <div><b style={{ color: "var(--text)" }}>Highest Qualification:</b> {q.highest || "No"}</div>}
-                    <div style={{ display: "flex", alignItems: "center", gap: 8 }}><b style={{ color: "var(--text)" }}>Document:</b> <Btn size="sm" onClick={viewDoc}><FileText size={13} />View Document</Btn></div>
+                    <div style={{ display: "flex", alignItems: "center", gap: 8, flexWrap: "wrap" }}><b style={{ color: "var(--text)" }}>Document:</b> {(() => {
+                      const d = docFor(q, i);
+                      if (!d) return <span style={{ color: "var(--muted)" }}>No document attached</span>;
+                      if (!d.dataUrl) return <span style={{ color: "var(--muted)" }}>{d.pending ? "Loading…" : docErr}</span>;
+                      return (<>
+                        <Btn size="sm" onClick={() => openStoredDoc(d)}><FileText size={13} />View Document</Btn>
+                        <a href={d.dataUrl} download={d.name} title={`Download ${d.name}`} style={{ color: "var(--brand)", display: "inline-flex", alignItems: "center", gap: 4, fontSize: 12.5, textDecoration: "none" }}><Download size={13} />Download</a>
+                        <span style={{ fontSize: 11.5, color: "var(--muted)" }}>{d.name} · {docSizeLabel(d.size)}</span>
+                      </>);
+                    })()}</div>
                   </div>
                   {q.status && <div style={{ marginTop: 10 }}><Pill tone={qualStatusTone[q.status] || "muted"}>{q.status}</Pill></div>}
                 </div>
@@ -8549,6 +8581,66 @@ function StaffFile({ ctx, id, onBack, backLabel = "Employees" }) {
 }
 
 /* ============================== Repeater ================================ */
+// Staff-file attachments (certificates, transcripts): read into a data: URL and
+// kept on the row as { name, size, type, dataUrl }. Viewing/downloading uses
+// openStoredDoc. List views carry metadata only (stored: true); the server puts
+// the bytes back on save, so an untouched attachment is never lost.
+const MAX_STAFF_DOC_MB = 5;
+const isDocValue = (d) => !!(d && typeof d === "object" && d.name);
+const docSizeLabel = (n) => (n >= 1048576 ? `${(n / 1048576).toFixed(1)} MB` : `${Math.max(1, Math.round((n || 0) / 1024))} KB`);
+function openStoredDoc(d) {
+  if (!d || !d.dataUrl) return false;
+  try {
+    const [meta, b64] = String(d.dataUrl).split(",");
+    const mime = (meta.match(/data:([^;]+)/) || [])[1] || d.type || "application/octet-stream";
+    const bin = atob(b64); const u8 = new Uint8Array(bin.length);
+    for (let i = 0; i < bin.length; i++) u8[i] = bin.charCodeAt(i);
+    const url = URL.createObjectURL(new Blob([u8], { type: mime }));
+    // No "noopener" here: with it window.open always returns null, so a blocked
+    // pop-up couldn't be told apart. The opener link is cut straight after.
+    const w = window.open(url, "_blank");
+    if (w) { try { w.opener = null; } catch { /* ignore */ } }
+    else { const a = document.createElement("a"); a.href = url; a.download = d.name || "document"; document.body.appendChild(a); a.click(); a.remove(); }
+    setTimeout(() => URL.revokeObjectURL(url), 60000);
+  } catch { window.open(d.dataUrl, "_blank", "noopener"); }
+  return true;
+}
+function RepeaterFile({ value, onChange }) {
+  const ref = useRef(null);
+  const [busy, setBusy] = useState(false);
+  const pick = async (ev) => {
+    const file = ev.target.files && ev.target.files[0];
+    ev.target.value = "";
+    if (!file) return;
+    if (file.size > MAX_STAFF_DOC_MB * 1024 * 1024) return alert(`"${file.name}" is ${(file.size / 1048576).toFixed(1)} MB — documents must be ${MAX_STAFF_DOC_MB} MB or less.`);
+    setBusy(true);
+    try {
+      const dataUrl = await new Promise((res, rej) => { const fr = new FileReader(); fr.onload = () => res(fr.result); fr.onerror = () => rej(fr.error); fr.readAsDataURL(file); });
+      onChange({ name: file.name, size: file.size, type: file.type || "", dataUrl });
+    } catch { alert(`Couldn't read "${file.name}". Please try again.`); }
+    finally { setBusy(false); }
+  };
+  const has = isDocValue(value);
+  return (
+    <div style={{ display: "flex", alignItems: "center", gap: 8, minHeight: 34, flexWrap: "wrap" }}>
+      <input ref={ref} type="file" accept="application/pdf,image/*,.doc,.docx" onChange={pick} style={{ display: "none" }} />
+      {has ? (
+        <>
+          <FileText size={14} style={{ color: "var(--muted)", flex: "none" }} />
+          <span style={{ fontSize: 12.5, color: "var(--text)", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap", maxWidth: 220 }} title={value.name}>{value.name}</span>
+          <span style={{ fontSize: 11, color: "var(--muted)" }}>{docSizeLabel(value.size)}</span>
+          {value.dataUrl && <Btn size="sm" onClick={() => openStoredDoc(value)}>View</Btn>}
+          <Btn size="sm" onClick={() => ref.current && ref.current.click()} disabled={busy}>Replace</Btn>
+          <Btn size="sm" variant="danger" onClick={() => onChange("")}><X size={12} /></Btn>
+        </>
+      ) : (
+        <Btn size="sm" onClick={() => ref.current && ref.current.click()} disabled={busy}><Paperclip size={13} />{busy ? "Reading…" : "Attach file"}</Btn>
+      )}
+      {!has && <span style={{ fontSize: 11, color: "var(--muted)" }}>PDF or image · up to {MAX_STAFF_DOC_MB} MB</span>}
+    </div>
+  );
+}
+
 function Repeater({ label, Icon, value, onChange, fields }) {
   const rows = value || [];
   const update = (i, key, val) => onChange(rows.map((r, ri) => (ri === i ? { ...r, [key]: val } : r)));
@@ -8570,7 +8662,9 @@ function Repeater({ label, Icon, value, onChange, fields }) {
               {fields.map((f) => (
                 <div key={f.key} style={{ display: "flex", flexDirection: "column", gap: 5, gridColumn: f.width ? `span ${f.width}` : "auto" }}>
                   <label style={{ fontSize: 11, fontWeight: 600, color: "var(--text-2)" }}>{f.label}</label>
-                  {f.type === "select"
+                  {f.type === "file"
+                    ? <RepeaterFile value={r[f.key]} onChange={(v) => update(i, f.key, v)} />
+                    : f.type === "select"
                     ? <Select value={r[f.key] ?? ""} onChange={(e) => update(i, f.key, e.target.value)} options={[""].concat(f.options)} style={{ padding: "7px 9px", fontSize: 12.5 }} />
                     : <Input type={f.type || "text"} value={r[f.key] ?? ""} onChange={(e) => update(i, f.key, e.target.value)} style={{ padding: "7px 9px", fontSize: 12.5 }} />}
                 </div>

@@ -372,6 +372,55 @@ const stripReqDocs = (r) => (Array.isArray(r.documents) && r.documents.length)
   ? { ...r, documents: r.documents.map((d) => ({ name: d.name, size: d.size, type: d.type || "" })) }
   : r;
 
+// Staff-file attachments (e.g. a scanned certificate on an academic
+// qualification) are stored inline on the row as document: {name, size, type,
+// dataUrl}. List views send metadata only; the staff file fetches the record.
+const isDocObj = (d) => d && typeof d === "object" && !Array.isArray(d) && typeof d.name === "string" && ("dataUrl" in d || "size" in d);
+const EMP_DOC_ARRAYS = ["academicQualifications", "professionalSpecialization", "professionalMembership", "employmentHistory"];
+const mapEmpDocs = (rec, fn) => {
+  if (!rec || typeof rec !== "object") return rec;
+  const walk = (o) => {
+    let out = o;
+    EMP_DOC_ARRAYS.forEach((k) => {
+      if (!Array.isArray(o[k]) || !o[k].some((r) => r && isDocObj(r.document))) return;
+      if (out === o) out = { ...o };
+      out[k] = o[k].map((r) => (r && isDocObj(r.document) ? { ...r, document: fn(r.document) } : r));
+    });
+    return out;
+  };
+  let out = walk(rec);
+  if (rec.profileDraft && typeof rec.profileDraft === "object") {
+    const d = walk(rec.profileDraft);
+    if (d !== rec.profileDraft) out = { ...out, profileDraft: d };
+  }
+  return out;
+};
+const stripEmpDocs = (rec) => mapEmpDocs(rec, (d) => ({ name: d.name, size: Number(d.size) || 0, type: d.type || "", stored: !!d.dataUrl }));
+// A save made from a list-view copy carries document metadata without the
+// bytes: put the stored bytes back (matched by name + size) so editing a record
+// never loses its attachments. Oversized or non-data: URLs are refused.
+const MAX_EMP_DOC_BYTES = 6 * 1024 * 1024;
+function restoreEmpDocs(patch, existing) {
+  const pool = new Map();
+  const collect = (o) => o && EMP_DOC_ARRAYS.forEach((k) => (Array.isArray(o[k]) ? o[k] : []).forEach((r) => {
+    const d = r && r.document;
+    if (isDocObj(d) && typeof d.dataUrl === "string" && d.dataUrl) pool.set(`${d.name}|${Number(d.size) || 0}`, d);
+  }));
+  collect(existing); collect(existing && existing.profileDraft);
+  let problem = null;
+  const out = mapEmpDocs(patch, (d) => {
+    const meta = { name: String(d.name).slice(0, 200), size: Number(d.size) || 0, type: String(d.type || "").slice(0, 100) };
+    if (typeof d.dataUrl === "string" && d.dataUrl) {
+      if (!/^data:[\w.+-]+\/[\w.+-]+;base64,/.test(d.dataUrl)) { problem = `"${meta.name}" is not a valid file upload.`; return meta; }
+      if (d.dataUrl.length > MAX_EMP_DOC_BYTES * 1.4) { problem = `"${meta.name}" is too large — documents must be 5 MB or less.`; return meta; }
+      return { ...meta, dataUrl: d.dataUrl };
+    }
+    const kept = pool.get(`${meta.name}|${meta.size}`);
+    return kept ? { ...meta, dataUrl: kept.dataUrl } : meta;
+  });
+  return { out, problem };
+}
+
 // Tables a staff user may read, limited to rows they own. "__self__" means the
 // employee record whose id equals their empId; otherwise the named doc field
 // must equal their empId.
@@ -587,6 +636,7 @@ export function crudRouter(table) {
       // Keep requisition list payloads light: send attachment metadata only, not
       // the inline file bytes. The detail view fetches the full record to view them.
       if (table === "requisitions") recs = recs.map(stripReqDocs);
+      if (table === "employees") recs = recs.map(stripEmpDocs);
       if (table === "employees" && isMgmt(req) && !(await seesPay(req))) recs = recs.map((r) => stripPay(r, req.user.empId));
       res.json(recs);
     } catch (e) { next(e); }
@@ -627,6 +677,11 @@ export function crudRouter(table) {
       if (!(await mgmtFor(req, table, "write"))) {
         if (!STAFF_CREATE.has(table)) return res.status(403).json({ error: "You do not have permission to create this record." });
         body[OWN_FIELD[table]] = req.user.empId; // force the new row to belong to the caller
+      }
+      if (table === "employees") {
+        const { out, problem } = restoreEmpDocs(body, null);
+        if (problem) return res.status(400).json({ error: problem });
+        Object.assign(body, out);
       }
       if (table === "credit_notes") {
         if (!isHrAdmin(req)) return res.status(403).json({ error: "Only HR & Admin can create credit notes." });
@@ -703,6 +758,12 @@ export function crudRouter(table) {
           if (!Object.keys(patch).length) return res.status(403).json({ error: "None of those fields can be changed." });
         }
         if (OWN_FIELD[table] && OWN_FIELD[table] !== "__self__") delete patch[OWN_FIELD[table]]; // can't reassign ownership
+      }
+      if (table === "employees" && (EMP_DOC_ARRAYS.some((k) => k in patch) || "profileDraft" in patch)) {
+        const cur = await query(`SELECT doc FROM employees WHERE id = $1`, [req.params.id]);
+        const { out, problem } = restoreEmpDocs(patch, cur.rows[0] ? cur.rows[0].doc : null);
+        if (problem) return res.status(400).json({ error: problem });
+        patch = out;
       }
       if (table === "purchase_orders") {
         const cur = await query(`SELECT doc FROM purchase_orders WHERE id = $1`, [req.params.id]);
