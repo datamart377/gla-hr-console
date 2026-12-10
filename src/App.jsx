@@ -231,6 +231,35 @@ function DataTable({ columns, rows, empty }) {
   );
 }
 
+/* ============================= Error boundary ============================= */
+// A fault in one page or dialog shows a short message (with Reload) instead of
+// blanking the whole app; the rest of the system keeps working.
+class ErrorBoundary extends React.Component {
+  constructor(props) { super(props); this.state = { err: null }; }
+  static getDerivedStateFromError(err) { return { err }; }
+  componentDidUpdate(prev) { if (this.state.err && prev.resetKey !== this.props.resetKey) this.setState({ err: null }); }
+  componentDidCatch(err, info) { try { console.error("[IHRSM] view error:", err, info && info.componentStack); } catch { /* ignore */ } }
+  render() {
+    if (!this.state.err) return this.props.children;
+    const msg = String((this.state.err && this.state.err.message) || this.state.err).slice(0, 200);
+    const box = (
+      <div style={{ padding: "28px 24px", textAlign: "center", background: "var(--bg-elevated)", border: "1px solid var(--border)", borderRadius: 14, maxWidth: 520, margin: "0 auto" }}>
+        <AlertTriangle size={28} style={{ color: "var(--warning)", marginBottom: 10 }} />
+        <div style={{ fontWeight: 700, color: "var(--text)", fontSize: 15 }}>Something went wrong {this.props.inModal ? "in this window" : "on this page"}</div>
+        <div style={{ fontSize: 12.5, color: "var(--text-2)", margin: "6px 0 14px" }}>Your data is safe. Reload to try again — if it keeps happening, tell the system administrator.</div>
+        <div className="mono" style={{ fontSize: 11, color: "var(--muted)", marginBottom: 14, wordBreak: "break-word" }}>{msg}</div>
+        <div style={{ display: "flex", gap: 8, justifyContent: "center" }}>
+          {this.props.onClose && <Btn onClick={() => { this.setState({ err: null }); this.props.onClose(); }}>Close</Btn>}
+          <Btn variant="primary" onClick={() => window.location.reload()}>Reload</Btn>
+        </div>
+      </div>
+    );
+    return this.props.inModal
+      ? <div style={{ position: "fixed", inset: 0, zIndex: 150, background: "rgba(4,8,12,.6)", display: "grid", placeItems: "center", padding: 24 }}>{box}</div>
+      : box;
+  }
+}
+
 /* ================================= Modal ================================== */
 function Modal({ title, sub, onClose, children, footer, wide }) {
   useEffect(() => {
@@ -520,7 +549,7 @@ export default function App() {
   else if (auth.role === "staff") content = <StaffPortal ctx={ctx} />;
   else content = <AdminConsole ctx={ctx} />;
 
-  return (<>{content}{auth && idleWarn && <IdleWarning onStay={() => setIdleWarn(false)} onSignOut={() => signOut("")} />}{modal && modal(ctx)}</>);
+  return (<>{content}{auth && idleWarn && <IdleWarning onStay={() => setIdleWarn(false)} onSignOut={() => signOut("")} />}{modal && <ErrorBoundary resetKey={modal} onClose={() => setModal(null)} inModal>{modal(ctx)}</ErrorBoundary>}</>);
 }
 
 /* ============================ Responsive shell ============================ */
@@ -595,6 +624,7 @@ function AdminConsole({ ctx }) {
       <div style={{ minWidth: 0, display: "flex", flexDirection: "column" }}>
         <Topbar title={title} sub={sub} view={view} ctx={actx} onMenu={isMobile ? () => setMenuOpen(true) : null} />
         <div className="gla-fade" key={view + (selectedEmpId || "")} style={{ padding: isMobile ? "16px 14px 48px" : "24px 28px 56px" }}>
+          <ErrorBoundary key={view + (selectedEmpId || "")}>
           {view === "staffFile" ? <StaffFile ctx={actx} id={selectedEmpId} />
             : viewAllowed ? <ViewComp ctx={actx} />
             : <Card pad><div style={{ padding: "32px 24px", textAlign: "center" }}>
@@ -603,6 +633,7 @@ function AdminConsole({ ctx }) {
                 <div style={{ fontSize: 13, color: "var(--text-2)", marginTop: 4 }}>Your role doesn't include this module. Contact your administrator if you need access.</div>
                 <Btn variant="primary" onClick={() => setView("dashboard")} style={{ margin: "16px auto 0" }}>Go to dashboard</Btn>
               </div></Card>}
+          </ErrorBoundary>
         </div>
       </div>
     </div>
@@ -3002,6 +3033,7 @@ function StaffPortal({ ctx }) {
           </div>
         </header>
         <div className="gla-fade" key={sv} style={{ padding: isMobile ? "16px 14px 48px" : "24px 28px 56px" }}>
+          <ErrorBoundary key={sv}>
           {sv === "myportal" && <MyPortal ctx={ctx} setSv={setSv} />}
           {sv === "myprofile" && <MyProfileEdit ctx={ctx} />}
           {sv === "clockin" && <MyClockIn ctx={ctx} />}
@@ -3010,6 +3042,7 @@ function StaffPortal({ ctx }) {
           {sv === "myadvance" && <MyAdvance ctx={ctx} />}
           {sv === "requisitions" && <Requisitions ctx={ctx} />}
           {sv === "myfile" && <StaffFile ctx={ctx} id={emp.id} onBack={() => setSv("myportal")} backLabel="My Portal" />}
+          </ErrorBoundary>
         </div>
       </div>
     </div>
@@ -3467,11 +3500,18 @@ function AdvanceForm({ ctx, lockEmpId }) {
   const reqEmp = ctx.empById(f.empId);
   const net = reqEmp ? derivePayslip(reqEmp).net : 0;
   const pctOfNet = net > 0 ? Math.round((monthly / net) * 100) : 0;
+  // Lock while saving so repeated taps can't submit the same request twice.
+  const [busy, setBusy] = useState(false);
   const submit = async () => {
+    if (busy) return;
     if (!f.empId) return alert("Employee is required.");
     if (amount <= 0) return alert("Enter the advance amount.");
-    await advancesApi.create({ empId: f.empId, amount, months, reason: f.reason, status: "Pending", requestedAt: TODAY, decidedBy: "", decidedAt: "", approvedAmount: null, approvedMonths: null, startMonth: "", note: "" });
-    await ctx.reload(); ctx.setModal(null);
+    setBusy(true);
+    try {
+      await advancesApi.create({ empId: f.empId, amount, months, reason: f.reason, status: "Pending", requestedAt: TODAY, decidedBy: "", decidedAt: "", approvedAmount: null, approvedMonths: null, startMonth: "", note: "" });
+      ctx.setModal(null);
+      ctx.reload().catch(() => {});
+    } catch (e) { setBusy(false); alert("Couldn't submit the advance request.\n\n" + (e && e.message ? e.message : "")); }
   };
   return (
     <Modal title="Request salary advance" sub="Submitted to HR/Admin for approval" onClose={() => ctx.setModal(null)}
@@ -4805,7 +4845,7 @@ function LeaveForm({ ctx, lockEmpId }) {
   };
   return (
     <Modal title="New leave request" sub="Logged as pending for HR approval" onClose={() => ctx.setModal(null)}
-      footer={<><Btn onClick={() => ctx.setModal(null)}>Cancel</Btn><Btn variant="primary" onClick={submit}><Check size={15} />Submit request</Btn></>}>
+      footer={<><Btn onClick={() => ctx.setModal(null)}>Cancel</Btn><Btn variant="primary" onClick={submit} disabled={busy}><Check size={15} />{busy ? "Submitting…" : "Submit request"}</Btn></>}>
       <div style={formGrid}>
         {lockedEmp
           ? <Field label="Employee" full><div style={{ display: "flex", alignItems: "center", gap: 10, padding: "8px 11px", border: "1px solid var(--border)", borderRadius: "var(--radius-sm)", background: "var(--surface)" }}><Avatar emp={lockedEmp} size={28} /><span style={{ fontWeight: 600 }}>{fullName(lockedEmp)}</span><span style={{ color: "var(--muted)", fontSize: 12 }}>· {lockedEmp.id}</span></div></Field>
