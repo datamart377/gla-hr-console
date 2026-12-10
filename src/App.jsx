@@ -2258,6 +2258,16 @@ function ReqLocationPicker({ value, onChange }) {
   );
 }
 
+// Amount input that shows thousands separators (500,000) while typing and
+// stores the plain number. Opens the numeric keypad on phones.
+function MoneyInput({ value, onChange, style, ...rest }) {
+  const digits = String(value ?? "").replace(/[^\d]/g, "");
+  const shown = digits ? Number(digits).toLocaleString("en-US") : (value === 0 || value === "0" ? "0" : "");
+  return <Input {...rest} type="text" inputMode="numeric" value={shown} onFocus={(e) => { if (shown === "0") e.target.select(); }}
+    onChange={(e) => { const d = e.target.value.replace(/[^\d]/g, "").slice(0, 13); onChange(d === "" ? "" : Number(d)); }}
+    style={{ textAlign: "right", fontFamily: "var(--font-mono)", ...style }} />;
+}
+
 function ReqForm({ ctx, onDone }) {
   const isMobile = useIsMobile();
   const me = ctx.currentEmp || {};
@@ -2358,6 +2368,30 @@ function ReqForm({ ctx, onDone }) {
             <div style={{ fontSize: 14, fontWeight: 700 }}>Line items</div>
             <Btn size="sm" variant="primary" onClick={addItem}><Plus size={14} />Add item</Btn>
           </div>
+          {isMobile ? (
+            // Phones: one card per item — full-width description, then Qty and
+            // Rate side by side with large inputs, and the line total below.
+            <div style={{ display: "flex", flexDirection: "column" }}>
+              {items.map((it, i) => (
+                <div key={i} style={{ padding: "12px 14px", borderBottom: "1px solid var(--border)", display: "flex", flexDirection: "column", gap: 10 }}>
+                  <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
+                    <span style={{ fontSize: 11, fontWeight: 700, color: "var(--muted)", letterSpacing: ".04em", textTransform: "uppercase", flex: 1 }}>Item {i + 1}</span>
+                    {items.length > 1 && <button type="button" onClick={() => rmItem(i)} title="Remove item" style={{ border: "none", background: "none", color: "var(--danger)", cursor: "pointer", display: "inline-flex", alignItems: "center", gap: 4, fontSize: 12, fontWeight: 600, padding: 4 }}><X size={14} />Remove</button>}
+                  </div>
+                  <Textarea value={it.description} onChange={(e) => setItem(i, "description", e.target.value)} placeholder="Item description — specify…" rows={2} style={{ minHeight: 52, fontSize: 15 }} />
+                  <div style={{ display: "grid", gridTemplateColumns: "minmax(0,1fr) minmax(0,1.6fr)", gap: 10 }}>
+                    <Field label="Qty"><Input type="number" inputMode="decimal" min={0} value={it.qty} onChange={(e) => setItem(i, "qty", e.target.value)} style={{ fontSize: 16, textAlign: "right" }} /></Field>
+                    <Field label="Rate (UGX)"><MoneyInput value={it.rate} onChange={(v) => setItem(i, "rate", v)} style={{ fontSize: 16 }} /></Field>
+                  </div>
+                  <div style={{ display: "flex", justifyContent: "space-between", alignItems: "baseline", fontSize: 13 }}>
+                    <span style={{ color: "var(--text-2)" }}>Line total</span>
+                    <b className="mono" style={{ fontSize: 15 }}>UGX {fmtN((Number(it.qty) || 0) * (Number(it.rate) || 0))}</b>
+                  </div>
+                </div>
+              ))}
+              <div style={{ padding: "10px 14px" }}><Btn onClick={addItem} style={{ width: "100%", justifyContent: "center" }}><Plus size={15} />Add another item</Btn></div>
+            </div>
+          ) : (
           <div style={{ overflowX: "auto" }}>
             <table style={{ width: "100%", borderCollapse: "collapse", fontSize: 12.5 }}>
               <thead><tr><th style={cellH}>Item description</th><th style={{ ...cellH, width: 86, textAlign: "right" }}>Qty</th><th style={{ ...cellH, width: 130, textAlign: "right" }}>Rate (UGX)</th><th style={{ ...cellH, width: 130, textAlign: "right" }}>Total</th><th style={{ ...cellH, width: 42 }}></th></tr></thead>
@@ -2366,7 +2400,7 @@ function ReqForm({ ctx, onDone }) {
                   <tr key={i}>
                     <td style={cell}><Input value={it.description} onChange={(e) => setItem(i, "description", e.target.value)} placeholder="Specify…" /></td>
                     <td style={cell}><Input type="number" value={it.qty} onChange={(e) => setItem(i, "qty", e.target.value)} style={{ textAlign: "right" }} /></td>
-                    <td style={cell}><Input type="number" value={it.rate} onChange={(e) => setItem(i, "rate", e.target.value)} style={{ textAlign: "right" }} /></td>
+                    <td style={cell}><MoneyInput value={it.rate} onChange={(v) => setItem(i, "rate", v)} /></td>
                     <td style={{ ...cell, textAlign: "right", fontFamily: "var(--font-mono)" }}>{fmtN((Number(it.qty) || 0) * (Number(it.rate) || 0))}</td>
                     <td style={{ ...cell, textAlign: "center" }}><button type="button" onClick={() => rmItem(i)} title="Remove" style={{ border: "none", background: "none", color: "var(--muted)", cursor: "pointer" }}><X size={15} /></button></td>
                   </tr>
@@ -2374,6 +2408,7 @@ function ReqForm({ ctx, onDone }) {
               </tbody>
             </table>
           </div>
+          )}
           <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", padding: "12px 20px", background: "var(--ink)", color: "#fff" }}>
             <span style={{ fontSize: 11.5, letterSpacing: ".04em", textTransform: "uppercase", color: "rgba(255,255,255,.75)" }}>Total requested (UGX)</span>
             <span style={{ fontFamily: "var(--font-mono)", fontWeight: 700, fontSize: 16, color: "#34d399" }}>{ugx(total)}</span>
