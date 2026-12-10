@@ -3226,7 +3226,7 @@ function MyLeave({ ctx }) {
             { label: "Period", render: (l) => `${fmtDate(l.startDate)} → ${fmtDate(l.endDate)}` },
             { label: "Days", num: true, render: (l) => l.days },
             { label: "Status", render: (l) => { const b = leaveBackStatus(l); return <div style={{ display: "flex", gap: 6, alignItems: "center", flexWrap: "wrap" }}><Pill tone={leaveTone[l.status]}>{l.status}</Pill>{b && b.key !== "scheduled" && <Pill tone={b.tone}>{b.label}</Pill>}</div>; } },
-            { label: "Reason", render: (l) => <span style={{ color: "var(--text-2)" }}>{l.reason || "—"}</span> },
+            { label: "Reason", render: (l) => <div><span style={{ color: "var(--text-2)" }}>{l.reason || "—"}</span>{l.decisionNote ? <div style={{ fontSize: 12, color: "var(--text-2)", marginTop: 4 }}><b style={{ color: "var(--text)" }}>HR comment:</b> {l.decisionNote}</div> : null}</div> },
             { label: "", render: (l) => (l.status === "Approved" && !l.returnedAt && !LEAVE_TYPES[l.type]?.duty && l.endDate <= TODAY)
               ? <div style={{ display: "flex", justifyContent: "flex-end" }}><Btn size="sm" variant="success" onClick={() => reportBack(l)}><CalendarCheck size={13} />Report back</Btn></div>
               : (l.decidedBy ? <span style={{ fontSize: 12, color: "var(--muted)" }}>{l.decidedBy} · {fmtDate(l.decidedAt)}</span> : "—") },
@@ -3439,7 +3439,7 @@ function AdvanceForm({ ctx, lockEmpId }) {
   };
   return (
     <Modal title="Request salary advance" sub="Submitted to HR/Admin for approval" onClose={() => ctx.setModal(null)}
-      footer={<><Btn onClick={() => ctx.setModal(null)}>Cancel</Btn><Btn variant="primary" onClick={submit}><Check size={15} />Submit request</Btn></>}>
+      footer={<><Btn onClick={() => ctx.setModal(null)}>Cancel</Btn><Btn variant="primary" onClick={submit} disabled={busy}><Check size={15} />{busy ? "Submitting…" : "Submit request"}</Btn></>}>
       <div style={formGrid}>
         {lockedEmp
           ? <Field label="Employee" full><div style={{ display: "flex", alignItems: "center", gap: 10, padding: "8px 11px", border: "1px solid var(--border)", borderRadius: "var(--radius-sm)", background: "var(--surface)" }}><Avatar emp={lockedEmp} size={28} /><span style={{ fontWeight: 600 }}>{fullName(lockedEmp)}</span><span style={{ color: "var(--muted)", fontSize: 12 }}>· {lockedEmp.id}</span></div></Field>
@@ -4527,6 +4527,37 @@ function Leave({ ctx }) {
   );
 }
 
+// Confirm an HR & Admin leave decision, with an optional comment that is kept
+// on the request, shown to the employee and included in their email.
+function LeaveDecisionModal({ ctx, l, decision, onDecide }) {
+  const emp = ctx.empById(l.empId);
+  const [note, setNote] = useState("");
+  const [busy, setBusy] = useState(false);
+  const approve = decision === "Approved";
+  const go = async () => {
+    if (busy) return;
+    setBusy(true);
+    try { await onDecide(l, decision, note); ctx.setModal(null); }
+    catch (e) { setBusy(false); alert("Couldn't save the decision.\n\n" + (e && e.message ? e.message : "")); }
+  };
+  return (
+    <Modal title={approve ? "Approve leave request" : "Reject leave request"} sub={emp ? `${emp.firstName} ${emp.lastName}${emp.jobTitle ? " · " + emp.jobTitle : ""}` : l.empId} onClose={() => !busy && ctx.setModal(null)}
+      footer={<><Btn onClick={() => ctx.setModal(null)} disabled={busy}>Cancel</Btn><Btn onClick={go} disabled={busy} style={approve ? { background: "var(--success)", color: "#fff", borderColor: "var(--success)" } : { background: "var(--danger)", color: "#fff", borderColor: "var(--danger)" }}>{approve ? <Check size={15} /> : <X size={15} />}{busy ? "Saving…" : approve ? "Approve" : "Reject"}</Btn></>}>
+      <div style={{ display: "flex", flexDirection: "column", gap: 14 }}>
+        <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 12, fontSize: 13, background: "var(--surface)", border: "1px solid var(--border)", borderRadius: 10, padding: "12px 14px" }}>
+          <div><div style={labelStyle}>Leave type</div><div style={{ marginTop: 3 }}><TypeTag type={l.type} /></div></div>
+          <div><div style={labelStyle}>Days</div><div style={{ marginTop: 3, fontWeight: 600 }}>{l.days}</div></div>
+          <div style={{ gridColumn: "1 / -1" }}><div style={labelStyle}>Period</div><div style={{ marginTop: 3 }}>{fmtDate(l.startDate)} → {fmtDate(l.endDate)}</div></div>
+          {l.reason && <div style={{ gridColumn: "1 / -1" }}><div style={labelStyle}>Reason given</div><div style={{ marginTop: 3, color: "var(--text-2)" }}>{l.reason}</div></div>}
+        </div>
+        <Field label="Comment (optional)" hint="Kept on the request and shared with the employee in their notification.">
+          <textarea value={note} onChange={(e) => setNote(e.target.value)} rows={3} maxLength={1000} style={{ ...controlStyle, minHeight: 74, resize: "vertical" }} placeholder={approve ? "e.g. Get well soon — submit the medical form on return" : "e.g. Overlaps with the station audit; please pick other dates"} />
+        </Field>
+      </div>
+    </Modal>
+  );
+}
+
 function LeaveRequests({ ctx }) {
   const { store, empById, reload, setModal } = ctx;
   const [statusFilter, setStatusFilter] = useState("");
@@ -4542,9 +4573,10 @@ function LeaveRequests({ ctx }) {
   if (statusFilter) list = list.filter((l) => l.status === statusFilter);
   if (typeFilter) list = list.filter((l) => l.type === typeFilter);
 
-  const decide = async (l, decision) => {
-    await leaveApi.update(l.id, { status: decision, decidedBy: actorName(ctx), decidedAt: TODAY });
-    notifyApi.send("leave_decision", l.empId, { decision, type: l.type, startDate: l.startDate, endDate: l.endDate, days: l.days, decidedBy: actorName(ctx) });
+  const decide = async (l, decision, note = "") => {
+    const comment = String(note || "").trim();
+    await leaveApi.update(l.id, { status: decision, decidedBy: actorName(ctx), decidedAt: TODAY, decisionNote: comment });
+    notifyApi.send("leave_decision", l.empId, { decision, type: l.type, startDate: l.startDate, endDate: l.endDate, days: l.days, decidedBy: actorName(ctx), note: comment || undefined });
     if (decision === "Approved" && l.type === "Annual") {
       const e = empById(l.empId);
       if (e) await employeesApi.update(e.id, { annualUsed: (e.annualUsed || 0) + (l.days || 0) });
@@ -4572,12 +4604,12 @@ function LeaveRequests({ ctx }) {
             { label: "Period", render: (l) => `${fmtDate(l.startDate)} → ${fmtDate(l.endDate)}` },
             { label: "Days", num: true, render: (l) => l.days },
             { label: "Status", render: (l) => { const b = leaveBackStatus(l); return <div style={{ display: "flex", gap: 6, alignItems: "center", flexWrap: "wrap" }}><Pill tone={leaveTone[l.status]}>{l.status}</Pill>{b && b.key !== "scheduled" && <Pill tone={b.tone}>{b.label}</Pill>}</div>; } },
-            { label: "Reason", render: (l) => <span style={{ color: "var(--text-2)" }}>{l.reason || "—"}</span> },
+            { label: "Reason", render: (l) => <div><span style={{ color: "var(--text-2)" }}>{l.reason || "—"}</span>{l.decisionNote ? <div style={{ fontSize: 12, color: "var(--text-2)", marginTop: 4 }}><b style={{ color: "var(--text)" }}>HR comment:</b> {l.decisionNote}{l.decidedBy ? <span style={{ color: "var(--muted)" }}> — {l.decidedBy}</span> : null}</div> : null}</div> },
             { label: "", render: (l) => (
               l.status === "Pending" ? (canDo(ctx, "approveLeave") ? (
                 <div style={{ display: "flex", gap: 6, justifyContent: "flex-end" }}>
-                  <Btn size="sm" variant="success" onClick={() => decide(l, "Approved")}><Check size={13} />Approve</Btn>
-                  <Btn size="sm" variant="danger" onClick={() => decide(l, "Rejected")}><X size={13} />Reject</Btn>
+                  <Btn size="sm" variant="success" onClick={() => setModal(() => (cc) => <LeaveDecisionModal ctx={cc} l={l} decision="Approved" onDecide={decide} />)}><Check size={13} />Approve</Btn>
+                  <Btn size="sm" variant="danger" onClick={() => setModal(() => (cc) => <LeaveDecisionModal ctx={cc} l={l} decision="Rejected" onDecide={decide} />)}><X size={13} />Reject</Btn>
                 </div>
               ) : <div style={{ textAlign: "right", fontSize: 12, color: "var(--muted)" }}>Awaiting HR</div>) : (
                 <div style={{ display: "flex", gap: 6, justifyContent: "flex-end" }}>
@@ -4725,12 +4757,18 @@ function LeaveForm({ ctx, lockEmpId }) {
   const [f, setF] = useState({ empId: lockEmpId || emps[0]?.id || "", type: "Annual", startDate: TODAY, endDate: TODAY, days: "", reason: "" });
   const set = (k) => (e) => setF((s) => ({ ...s, [k]: e.target.value }));
   const lockedEmp = lockEmpId ? ctx.empById(lockEmpId) : null;
+  // Lock while saving so repeated taps can't submit the same request twice.
+  const [busy, setBusy] = useState(false);
   const submit = async () => {
+    if (busy) return;
     if (!f.empId || !f.type || !f.startDate || !f.endDate) return alert("Employee, type and dates are required.");
     const days = Number(f.days) || workingDaysBetween(f.startDate, f.endDate);
-    await leaveApi.create({ empId: f.empId, type: f.type, startDate: f.startDate, endDate: f.endDate, days, reason: f.reason, status: "Pending", requestedAt: TODAY, decidedBy: "", decidedAt: "", returnedAt: "" });
-    await ctx.reload();
-    ctx.setModal(null);
+    setBusy(true);
+    try {
+      await leaveApi.create({ empId: f.empId, type: f.type, startDate: f.startDate, endDate: f.endDate, days, reason: f.reason, status: "Pending", requestedAt: TODAY, decidedBy: "", decidedAt: "", returnedAt: "" });
+      ctx.setModal(null);
+      ctx.reload().catch(() => {});
+    } catch (e) { setBusy(false); alert("Couldn't submit the leave request.\n\n" + (e && e.message ? e.message : "")); }
   };
   return (
     <Modal title="New leave request" sub="Logged as pending for HR approval" onClose={() => ctx.setModal(null)}

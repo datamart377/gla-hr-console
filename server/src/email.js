@@ -70,10 +70,11 @@ function template(type, emp, data = {}) {
         `<p>Dear ${esc(name)},</p>
          <p>Your leave request has been <b style="color:${approved ? "#12894e" : "#c23a29"}">${approved ? "approved" : "not approved"}</b>.</p>
          <div style="background:#f4f7f9;border-radius:8px;padding:12px 14px;margin:14px 0">${detail}</div>
+         ${data.note ? `<p style="margin:0 0 8px"><b>Comment:</b> ${esc(data.note)}</p>` : ""}
          ${data.decidedBy ? `<p style="color:#6b747d;font-size:13px;margin:0">Decision by: ${esc(data.decidedBy)}</p>` : ""}
          ${portalButton()}`);
       const text = `Dear ${name},\n\nYour leave request has been ${approved ? "approved" : "not approved"}.\n${detailText}` +
-        (data.decidedBy ? `\nDecision by: ${data.decidedBy}` : "") + portalText;
+        (data.note ? `\nComment: ${data.note}` : "") + (data.decidedBy ? `\nDecision by: ${data.decidedBy}` : "") + portalText;
       return { subject: `Your leave request was ${approved ? "approved" : "not approved"}`, html, text };
     }
 
