@@ -39,7 +39,7 @@ import {
   GEOFENCES, matchGeofence, geoVerdictOf, formatDistance, setGeofences, getGeofences,
   timeToMinutes, minutesToTime, LATE_THRESHOLD_MIN,
   normalizePurchaseOrder, poTotals, nextPoNumber, PO_CURRENCIES, PO_VAT_MODES, poStatusLabel, poStatusTone,
-  normalizeQuotation, quoteTotals, isQuoteSection, nextQuoteNumber, QUOTE_STATUSES, QUOTE_UNITS, quoteStatusLabel, quoteStatusTone, quoteValidUntil, quoteDisplayStatus,
+  normalizeQuotation, quoteTotals, isQuoteSection, nextQuoteNumber, QUOTE_STATUSES, QUOTE_UNITS, QUOTE_UNIT_LIST, QUOTE_UNIT_GROUPS, QUOTE_DEFAULT_UNIT, quoteStatusLabel, quoteStatusTone, quoteValidUntil, quoteDisplayStatus,
 } from "./data.js";
 
 /* ============================ formatting helpers =========================== */
@@ -7573,6 +7573,74 @@ function ClientView({ ctx, id }) {
   );
 }
 
+// Searchable unit-of-measure picker for quotation items: type a code or name
+// (e.g. "kg", "metre") and pick from the approved list only. A unit saved on
+// an older quotation that isn't in the list is kept and shown until changed.
+function UnitPicker({ value, onChange }) {
+  const [open, setOpen] = useState(false);
+  const [q, setQ] = useState("");
+  const [hi, setHi] = useState(0);
+  const [rect, setRect] = useState(null);
+  const ref = useRef(null);
+  const listRef = useRef(null);
+  const known = QUOTE_UNIT_LIST.find((u) => u.code === value);
+  const needle = q.trim().toLowerCase();
+  const matches = needle ? QUOTE_UNIT_LIST.filter((u) => u.code.toLowerCase().includes(needle) || u.name.toLowerCase().includes(needle) || u.group.toLowerCase().includes(needle)) : QUOTE_UNIT_LIST;
+  const show = () => { if (ref.current) setRect(ref.current.getBoundingClientRect()); setQ(""); setHi(Math.max(0, matches.findIndex((u) => u.code === value))); setOpen(true); };
+  const pick = (u) => { onChange(u.code); setOpen(false); setQ(""); if (ref.current) ref.current.blur(); };
+  useEffect(() => {
+    if (!open) return;
+    const close = (e) => { if (ref.current && ref.current.contains(e.target)) return; if (listRef.current && listRef.current.contains(e.target)) return; setOpen(false); };
+    // Follow the field when the dialog or table scrolls (and on resize).
+    const onScroll = (e) => { if (listRef.current && listRef.current.contains(e.target)) return; if (ref.current) setRect(ref.current.getBoundingClientRect()); };
+    document.addEventListener("mousedown", close); window.addEventListener("scroll", onScroll, true); window.addEventListener("resize", onScroll);
+    return () => { document.removeEventListener("mousedown", close); window.removeEventListener("scroll", onScroll, true); window.removeEventListener("resize", onScroll); };
+  }, [open]);
+  // Keep the highlighted option in view by scrolling the list only (never the page).
+  useEffect(() => {
+    const box = listRef.current; const el = box && box.querySelector(`[data-i="${hi}"]`);
+    if (!el) return;
+    if (el.offsetTop < box.scrollTop) box.scrollTop = el.offsetTop - 24;
+    else if (el.offsetTop + el.offsetHeight > box.scrollTop + box.clientHeight) box.scrollTop = el.offsetTop + el.offsetHeight - box.clientHeight + 4;
+  }, [hi, open]);
+  const onKey = (e) => {
+    if (!open && (e.key === "ArrowDown" || e.key === "Enter")) { e.preventDefault(); show(); return; }
+    if (e.key === "ArrowDown") { e.preventDefault(); setHi((h) => Math.min(matches.length - 1, h + 1)); }
+    else if (e.key === "ArrowUp") { e.preventDefault(); setHi((h) => Math.max(0, h - 1)); }
+    else if (e.key === "Enter") { e.preventDefault(); if (matches[hi]) pick(matches[hi]); }
+    else if (e.key === "Escape") { if (open) { e.nativeEvent.stopPropagation(); } setOpen(false); setQ(""); }
+    else if (e.key === "Tab") { if (needle && matches[hi]) onChange(matches[hi].code); setOpen(false); setQ(""); }
+  };
+  let lastGroup = "";
+  const below = rect ? window.innerHeight - rect.bottom > 260 : true;
+  return (
+    <div style={{ position: "relative" }}>
+      <input ref={ref} value={open ? q : (value || "")} placeholder={open ? (known ? `${known.code} — ${known.name}` : "Search unit…") : ""} title={known ? `${known.code} — ${known.name}` : value}
+        onFocus={show} onClick={() => { if (!open) show(); }} onChange={(e) => { setQ(e.target.value); setHi(0); if (!open) setOpen(true); }} onKeyDown={onKey}
+        style={{ ...controlStyle, paddingRight: 24, cursor: "pointer" }} aria-label="Unit of measure" autoComplete="off" />
+      <ChevronDown size={14} style={{ position: "absolute", right: 8, top: "50%", transform: "translateY(-50%)", color: "var(--muted)", pointerEvents: "none" }} />
+      {open && rect && createPortal(
+        <div ref={listRef} role="listbox" style={{ position: "fixed", left: rect.left, width: Math.max(230, rect.width), ...(below ? { top: rect.bottom + 4 } : { bottom: window.innerHeight - rect.top + 4 }), maxHeight: 250, overflowY: "auto", background: "var(--bg-elevated)", border: "1px solid var(--border-strong)", borderRadius: 10, boxShadow: "var(--shadow-lg)", zIndex: 300, padding: 4 }}>
+          {matches.length === 0 && <div style={{ padding: "10px 12px", fontSize: 12.5, color: "var(--muted)" }}>No unit matches “{q}”.</div>}
+          {matches.map((u, k) => {
+            const head = u.group !== lastGroup ? (lastGroup = u.group) : null;
+            return (
+              <React.Fragment key={u.code}>
+                {head && <div style={{ padding: "6px 10px 3px", fontSize: 10, letterSpacing: ".06em", textTransform: "uppercase", color: "var(--muted)", fontWeight: 700 }}>{head}</div>}
+                <div data-i={k} role="option" aria-selected={u.code === value} onMouseDown={(e) => { e.preventDefault(); pick(u); }} onMouseEnter={() => setHi(k)}
+                  style={{ display: "flex", gap: 10, alignItems: "center", padding: "6px 10px", borderRadius: 7, cursor: "pointer", fontSize: 12.5, background: k === hi ? "var(--accent-dim)" : "transparent" }}>
+                  <span className="mono" style={{ fontWeight: 700, minWidth: 38, color: "var(--brand)" }}>{u.code}</span>
+                  <span style={{ flex: 1, color: "var(--text)" }}>{u.name}</span>
+                  {u.code === value && <Check size={13} style={{ color: "var(--success)" }} />}
+                </div>
+              </React.Fragment>
+            );
+          })}
+        </div>, document.body)}
+    </div>
+  );
+}
+
 function QuotationForm({ ctx, id, copyOf, reviseOf, clientId: presetClientId }) {
   const { store, setModal, reload } = ctx;
   const list = store.quotations || [];
@@ -7621,7 +7689,7 @@ function QuotationForm({ ctx, id, copyOf, reviseOf, clientId: presetClientId }) 
   const [printAfter, setPrintAfter] = useState(true);
   const set = (k) => (e) => setF((s) => ({ ...s, [k]: e.target.value }));
   const setItem = (i, k, v) => setF((s) => ({ ...s, lineItems: s.lineItems.map((it, j) => (j === i ? { ...it, [k]: v } : it)) }));
-  const blankItem = () => ({ description: "", unit: "item", qty: 1, rate: 0 });
+  const blankItem = () => ({ description: "", unit: QUOTE_DEFAULT_UNIT, qty: 1, rate: 0 });
   const addItem = () => setF((s) => ({ ...s, lineItems: [...s.lineItems, blankItem()] }));
   // A section (narrative heading) groups the items listed under it. A new
   // section comes with its first item ready to fill in.
@@ -7663,7 +7731,7 @@ function QuotationForm({ ctx, id, copyOf, reviseOf, clientId: presetClientId }) 
         discountType: f.discountType === "amount" ? "amount" : "percent", discountValue: Number(f.discountValue) > 0 ? Number(f.discountValue) : 0, revisionReason: String(f.revisionReason || "").trim(),
         lineItems: valid.map((it) => isQuoteSection(it)
           ? { kind: "section", title: String(it.title).trim() }
-          : { description: String(it.description).trim(), unit: String(it.unit || "").trim() || "item", qty: Number(it.qty) || 0, rate: Number(it.rate) || 0 }),
+          : { description: String(it.description).trim(), unit: String(it.unit || "").trim() || QUOTE_DEFAULT_UNIT, qty: Number(it.qty) || 0, rate: Number(it.rate) || 0 }),
         status: nextStatus, sentAt: nextStatus === "sent" ? (f.sentAt || now) : f.sentAt, preparedBy: f.preparedBy || me, updatedAt: now,
       };
       // Approval fields are stamped by the server, never sent from here.
@@ -7762,7 +7830,7 @@ function QuotationForm({ ctx, id, copyOf, reviseOf, clientId: presetClientId }) 
                     <tr key={i}>
                       <td style={{ ...td, paddingTop: 12, color: "var(--muted)" }}>{l.no || i + 1}</td>
                       <td style={td}><textarea value={it.description} onChange={(e) => setItem(i, "description", e.target.value)} rows={2} placeholder="e.g. Supply of 2.5 mm sq XLPE/PVC SWA cable" style={{ ...controlStyle, resize: "vertical", minHeight: 40, fontSize: 13 }} /></td>
-                      <td style={td}><Input list="gla-quote-units" value={it.unit} onChange={(e) => setItem(i, "unit", e.target.value)} /></td>
+                      <td style={td}><UnitPicker value={it.unit} onChange={(v) => setItem(i, "unit", v)} /></td>
                       <td style={td}><Input type="number" min={0} value={it.qty} onChange={(e) => setItem(i, "qty", e.target.value)} /></td>
                       <td style={td}><Input type="number" min={0} value={it.rate} onChange={(e) => setItem(i, "rate", e.target.value)} /></td>
                       <td style={num}>{fmtN(l.sub)}</td><td style={num}>{fmtN(l.vat)}</td><td style={{ ...num, fontWeight: 700 }}>{fmtN(l.total)}</td>
@@ -7793,7 +7861,6 @@ function QuotationForm({ ctx, id, copyOf, reviseOf, clientId: presetClientId }) 
                 </tr>}
               </tbody>
             </table>
-            <datalist id="gla-quote-units">{QUOTE_UNITS.map((u) => <option key={u} value={u} />)}</datalist>
           </div>
           <div style={{ padding: "10px 16px", fontSize: 12.5, background: "var(--surface-2)", borderTop: "1px solid var(--border)" }}>
             <b>Amount in words: </b><span style={{ color: "var(--brand)", fontStyle: "italic", fontWeight: 600 }}>{poAmountWords(t.grand)} {QUOTE_CURRENCY_WORDS[cur] || cur} only</span>

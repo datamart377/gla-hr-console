@@ -466,7 +466,18 @@ export const quoteStatusTone = (s) => ({ draft: "muted", pending_approval: "warn
 export const quoteRef = (q) => { const n = Number(q && q.revision) || 0; const no = (q && (q.quoteNo || q.id)) || ""; return n ? `${no} Rev. ${n}` : no; };
 // Still a draft for printing purposes (watermark, no signature).
 export const quoteIsDraft = (q) => ["draft", "pending_approval"].includes(q && q.status);
-export const QUOTE_UNITS = ["item", "lot", "lsum", "mtrs", "pcs", "nos", "sets", "rolls", "ltrs", "kgs", "days", "hrs", "trips"];
+// Units of measure for quotation items (code + description), grouped by type.
+export const QUOTE_UNIT_GROUPS = [
+  { group: "Count / quantity", units: [["EA", "Each"], ["NOS", "Numbers"], ["PR", "Pair"], ["SET", "Set"], ["DZ", "Dozen"], ["LOT", "Lot"]] },
+  { group: "Packaging", units: [["BOX", "Box"], ["CTN", "Carton"], ["PKT", "Packet"], ["BAG", "Bag"], ["DRM", "Drum"], ["CRT", "Crate"], ["TRY", "Tray"], ["REM", "Ream (paper)"], ["CNT", "Container"]] },
+  { group: "Weight", units: [["MG", "Milligram"], ["G", "Gram"], ["KG", "Kilogram"], ["TON", "Tonne (1,000 kg)"]] },
+  { group: "Volume / liquid", units: [["ML", "Millilitre"], ["CL", "Centilitre"], ["GAL", "Gallon"]] },
+  { group: "Length / area / volume", units: [["MM", "Millimetre"], ["CMT", "Centimetre"], ["MTR", "Metre"], ["KM", "Kilometre"], ["LM", "Linear metre"], ["SQM", "Square metre"], ["CM", "Cubic metre"]] },
+  { group: "Time", units: [["MIN", "Minute"], ["HR", "Hour"], ["DAY", "Day"], ["WK", "Week"], ["MON", "Month"]] },
+];
+export const QUOTE_UNIT_LIST = QUOTE_UNIT_GROUPS.flatMap((g) => g.units.map(([code, name]) => ({ code, name, group: g.group })));
+export const QUOTE_UNITS = QUOTE_UNIT_LIST.map((u) => u.code);
+export const QUOTE_DEFAULT_UNIT = "EA";
 /* --------------------------------- clients --------------------------------- */
 // The firms Global Link quotes to. Every quotation is raised against one.
 export const CLIENT_STATUSES = ["Active", "Inactive"];
@@ -507,7 +518,7 @@ export function normalizeQuotation(q = {}) {
   const lineItems = (Array.isArray(q.lineItems) ? q.lineItems : [])
     .map((li) => (li && li.kind === "section")
       ? { kind: "section", title: li.title || li.description || "" }
-      : { description: li.description || "", unit: li.unit || "item", qty: Number(li.qty) || 0, rate: Number(li.rate) || 0 });
+      : { description: li.description || "", unit: li.unit || QUOTE_DEFAULT_UNIT, qty: Number(li.qty) || 0, rate: Number(li.rate) || 0 });
   return {
     id: q.id,
     quoteNo: q.quoteNo || "",
@@ -520,7 +531,7 @@ export function normalizeQuotation(q = {}) {
     validityDays: Number(q.validityDays) > 0 ? Number(q.validityDays) : 30,
     currency: q.currency || "UGX",
     vatRate: q.vatRate === 0 || q.vatRate === "0" ? 0 : Number(q.vatRate ?? 18) || 18,
-    lineItems: lineItems.length ? lineItems : [{ description: "", unit: "item", qty: 1, rate: 0 }],
+    lineItems: lineItems.length ? lineItems : [{ description: "", unit: QUOTE_DEFAULT_UNIT, qty: 1, rate: 0 }],
     notes: q.notes || "",
     // Optional discount on the sub total (before VAT): a percentage or an amount.
     discountType: q.discountType === "amount" ? "amount" : "percent",
