@@ -25,7 +25,7 @@ import {
   tenancyMetaApi, tenancyPropertiesApi, tenancyTenantsApi, tenancyLeasesApi, tenancyPaymentsApi, tenancyChargesApi, tenancyMaintenanceApi,
 } from "./api/client.js";
 import {
-  data, TODAY, isNewDay, UNIT_TYPES, RENT_CYCLES, PAY_METHODS, PAY_KINDS, MAINT_PRIORITIES, MAINT_STATUSES, cycleLabel, addMonthsISO, normalizeLease, leaseStatus, nextReceiptNo, nextTenancyId, normalizeClient, CLIENT_STATUSES, CLIENT_CATEGORIES, sameClientName, clientOfQuote, DEPARTMENTS, deptList, positionsFor, CONTRACT_TYPES, EMP_STATUSES, EXIT_TYPES, isExited, serviceLabel, statutoryNotice, payrollEmployee, SITES, LEAVE_TYPES, LEAVE_COLORS,
+  data, TODAY, isNewDay, localYmd, UNIT_TYPES, RENT_CYCLES, PAY_METHODS, PAY_KINDS, MAINT_PRIORITIES, MAINT_STATUSES, cycleLabel, addMonthsISO, normalizeLease, leaseStatus, nextReceiptNo, nextTenancyId, normalizeClient, CLIENT_STATUSES, CLIENT_CATEGORIES, sameClientName, clientOfQuote, DEPARTMENTS, deptList, positionsFor, CONTRACT_TYPES, EMP_STATUSES, EXIT_TYPES, isExited, serviceLabel, statutoryNotice, payrollEmployee, SITES, LEAVE_TYPES, LEAVE_COLORS,
   APPRAISAL_METRICS, MARITAL_STATUSES, TERMS_TYPES, REPEATER_SCHEMAS,
   quoteIsDraft, quoteRef, normalizeCreditNote, normalizeCreditNoteLine, creditNoteTotals, nextCreditNoteNo, creditNoteStatusLabel, creditNoteStatusTone, derivePayslip, deriveLeaveBalance, appraisalOverall, workingDaysBetween, normalizeEmployee,
   deriveSupplier, resolveScheduleLine, SUPPLIER_CATEGORIES, SUPPLIER_STATUSES, SUPPLIER_WHT_RATE, SUPPLIER_VAT_RATE,
@@ -3677,13 +3677,10 @@ function Topbar({ title, sub, view, ctx, onMenu }) {
   const addButtons = {
     employees: ["Add employee", (c) => c.setModal(() => (cc) => <EmployeeForm ctx={cc} />)],
     leave: ["New request", (c) => c.setModal(() => (cc) => <LeaveForm ctx={cc} />)],
-    attendance: ["Log attendance", (c) => c.setModal(() => (cc) => <AttendanceForm ctx={cc} />)],
     appraisals: ["New appraisal", (c) => c.setModal(() => (cc) => <AppraisalForm ctx={cc} />)],
   };
   let add = addButtons[view];
-  // "Log attendance" records attendance for any staff member — gate it like the
-  // Manual entry control so only roles that may log for others see it.
-  if (view === "attendance" && !canDo(ctx, "manageAttendance")) add = null;
+  // Attendance is captured by GPS clock-in only — there is no manual entry.
   // Adding staff needs "Edit employees"; without "Approve leave" a new leave
   // request is the user's own (they can't file leave for someone else).
   if (view === "employees" && !canDo(ctx, "editEmployees")) add = null;
@@ -4790,22 +4787,42 @@ function LeaveForm({ ctx, lockEmpId }) {
 /* =============================== Attendance ============================== */
 function Attendance({ ctx }) {
   const { store, empById, setModal } = ctx;
-  const today = store.attendance.filter((a) => a.date === TODAY);
+  // The register opens on today's clock-ins; pick another day (or clear the
+  // date for every day) and narrow by name or site.
+  const [day, setDay] = useState(TODAY);
+  const [q, setQ] = useState("");
+  const shiftDay = (n) => { const d = new Date((day || TODAY) + "T00:00:00"); d.setDate(d.getDate() + n); setDay(localYmd(d)); };
+  const onDay = day ? store.attendance.filter((a) => a.date === day) : store.attendance;
+  const today = onDay;
   const field = today.filter((a) => a.status === "Field").length;
   const verified = today.filter((a) => a.withinFence).length;
   const ot = today.reduce((s, a) => s + (Number(a.overtime) || 0), 0);
-  const list = [...store.attendance].sort((a, b) => (b.date + b.clockIn).localeCompare(a.date + a.clockIn));
+  const needle = q.trim().toLowerCase();
+  const list = onDay.filter((a) => {
+    if (!needle) return true;
+    const e = empById(a.empId);
+    return [e ? `${e.firstName} ${e.lastName}` : "", a.empId, a.site, e && e.jobTitle].some((x) => String(x || "").toLowerCase().includes(needle));
+  }).sort((a, b) => (b.date + b.clockIn).localeCompare(a.date + a.clockIn));
+  const dayLabel = day ? (day === TODAY ? "today" : fmtDate(day)) : "all dates";
   return (
     <>
       <ClockInCard ctx={ctx} />
       <div style={{ display: "grid", gap: 16, gridTemplateColumns: "repeat(auto-fit, minmax(180px, 1fr))", margin: "16px 0" }}>
-        <StatCard Icon={Clock} label="Clocked in today" value={today.length} meta={fmtDate(TODAY)} tone="brand" />
+        <StatCard Icon={Clock} label={day === TODAY ? "Clocked in today" : "Clocked in"} value={today.length} meta={day ? fmtDate(day) : "all dates"} tone="brand" />
         <StatCard Icon={LocateFixed} label="Geo-verified" value={verified} meta={`${today.length - verified} outside / no GPS`} tone="success" />
         <StatCard Icon={Navigation} label="On field sites" value={field} meta="away from head office" tone="accent" />
-        <StatCard Icon={TrendingUp} label="Overtime hours" value={ot.toFixed(1)} meta="today, across crews" tone="warning" />
+        <StatCard Icon={TrendingUp} label="Overtime hours" value={ot.toFixed(1)} meta={`${dayLabel}, across crews`} tone="warning" />
       </div>
       <Card>
-        <CardHead title="Clock-in register" right={canDo(ctx, "manageAttendance") ? <Btn size="sm" onClick={() => setModal(() => (cc) => <AttendanceForm ctx={cc} />)}><Plus size={14} />Manual entry</Btn> : null} />
+        <CardHead title="Clock-in register" sub={`${list.length} clock-in${list.length === 1 ? "" : "s"} · ${dayLabel}`} right={
+          <div style={{ display: "flex", alignItems: "center", gap: 6, flexWrap: "wrap", justifyContent: "flex-end" }}>
+            <div style={{ position: "relative" }}><Search size={13} style={{ position: "absolute", left: 8, top: "50%", transform: "translateY(-50%)", color: "var(--muted)" }} /><Input value={q} onChange={(e) => setQ(e.target.value)} placeholder="Name or site…" style={{ width: 170, padding: "6px 8px 6px 26px", fontSize: 12.5 }} /></div>
+            <Btn size="sm" onClick={() => shiftDay(-1)} title="Previous day" aria-label="Previous day"><ChevronLeft size={14} /></Btn>
+            <Input type="date" value={day} max={TODAY} onChange={(e) => setDay(e.target.value)} style={{ width: 150, padding: "6px 8px", fontSize: 12.5 }} aria-label="Date" />
+            <Btn size="sm" onClick={() => shiftDay(1)} disabled={!day || day >= TODAY} title="Next day" aria-label="Next day"><ChevronRight size={14} /></Btn>
+            {day !== TODAY && <Btn size="sm" onClick={() => setDay(TODAY)}>Today</Btn>}
+            {day && <Btn size="sm" onClick={() => setDay("")} title="Show every day">All dates</Btn>}
+          </div>} />
         <DataTable
           columns={[
             { label: "Employee", render: (a) => <EmpCell emp={empById(a.empId)} /> },
@@ -4825,7 +4842,7 @@ function Attendance({ ctx }) {
             { label: "", render: (a) => <div style={{ display: "flex", justifyContent: "flex-end" }}>{canDo(ctx, "deleteRecords") && <Btn size="sm" variant="danger" onClick={() => setModal(() => (cc) => <ConfirmDelete ctx={cc} api={attendanceApi} id={a.id} label={a.id} />)}><Trash2 size={13} /></Btn>}</div> },
           ]}
           rows={list}
-          empty="No attendance logged yet."
+          empty={needle ? "No clock-ins match your search." : day ? `No clock-ins on ${fmtDate(day)}.` : "No attendance logged yet."}
         />
       </Card>
     </>
@@ -5059,34 +5076,6 @@ function ClockInModal({ ctx, empId }) {
   );
 }
 
-function AttendanceForm({ ctx }) {
-  const emps = ctx.store.employees;
-  const [f, setF] = useState({ empId: emps[0]?.id || "", date: TODAY, status: "Present", clockIn: "", clockOut: "", site: SITES[0], overtime: 0 });
-  const set = (k) => (e) => setF((s) => ({ ...s, [k]: e.target.value }));
-  const submit = async () => {
-    if (!canDo(ctx, "manageAttendance")) return alert("Your role doesn't allow logging attendance for others.");
-    if (!f.empId || !f.date) return alert("Employee and date are required.");
-    await attendanceApi.create({ ...f, overtime: Number(f.overtime) || 0 });
-    await ctx.reload();
-    ctx.setModal(null);
-  };
-  return (
-    <Modal title="Log attendance" sub="Daily clock record" onClose={() => ctx.setModal(null)}
-      footer={<><Btn onClick={() => ctx.setModal(null)}>Cancel</Btn><Btn variant="primary" onClick={submit}><Check size={15} />Save record</Btn></>}>
-      <div style={formGrid}>
-        <Field label="Employee" required full><Select value={f.empId} onChange={set("empId")} options={emps.map((e) => ({ value: e.id, label: fullName(e) }))} /></Field>
-        <Field label="Date" required><Input type="date" value={f.date} onChange={set("date")} /></Field>
-        <Field label="Status"><Select value={f.status} onChange={set("status")} options={["Present", "Field", "Half-day", "Absent"]} /></Field>
-        <Field label="Clock in"><Input type="time" value={f.clockIn} onChange={set("clockIn")} /></Field>
-        <Field label="Clock out"><Input type="time" value={f.clockOut} onChange={set("clockOut")} /></Field>
-        <Field label="Site" full><Select value={f.site} onChange={set("site")} options={SITES} /></Field>
-        <Field label="Overtime hours"><Input type="number" value={f.overtime} onChange={set("overtime")} /></Field>
-      </div>
-    </Modal>
-  );
-}
-
-/* ================================ Payroll =============================== */
 function Banner({ Icon = AlertTriangle, children, tone = "info" }) {
   const map = { info: ["var(--info-dim)", "var(--info)"], success: ["var(--success-dim)", "var(--success)"], warning: ["var(--warning-dim)", "var(--warning)"], danger: ["var(--danger-dim)", "var(--danger)"] };
   const [bg, fg] = map[tone] || map.info;
