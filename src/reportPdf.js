@@ -643,7 +643,15 @@ export function downloadQuotationPdf(q) {
 
   // Items.
   const head = ["No", "Description & Specification", "Item", "Qty", "Rate", "Sub total", `${rate}% VAT`, "Sub total"];
-  const body = lines.map((l, i) => [String(i + 1), l.description || "", l.unit || "", voMoney(l.qty), voMoney(l.rate), voMoney(l.sub), voMoney(l.vat), voMoney(l.total)]);
+  // Section headings (lettered A, B …) span the description columns and show
+  // the subtotal of the items under them; items are numbered within a section.
+  const secSt = { fontStyle: "bold", textColor: BRAND, fillColor: KVFILL };
+  const body = lines.map((l) => l.section
+    ? [{ content: l.label, styles: secSt }, { content: l.title || "", colSpan: 4, styles: secSt },
+       { content: l.count ? voMoney(l.sectionSub) : "", styles: { ...secSt, halign: "right" } },
+       { content: l.count ? voMoney(l.sectionVat) : "", styles: { ...secSt, halign: "right" } },
+       { content: l.count ? voMoney(l.sectionTotal) : "", styles: { ...secSt, halign: "right" } }]
+    : [String(l.no), l.description || "", l.unit || "", voMoney(l.qty), voMoney(l.rate), voMoney(l.sub), voMoney(l.vat), voMoney(l.total)]);
   const tot = (label, a, b, c, color) => {
     const st = { fontStyle: "bolditalic", halign: "right", textColor: color || INK };
     return ["", { content: label, colSpan: 4, styles: st }, { content: a, styles: st }, { content: b, styles: st }, { content: c, styles: st }];

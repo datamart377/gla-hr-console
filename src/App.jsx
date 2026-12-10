@@ -39,7 +39,7 @@ import {
   GEOFENCES, matchGeofence, geoVerdictOf, formatDistance, setGeofences, getGeofences,
   timeToMinutes, minutesToTime, LATE_THRESHOLD_MIN,
   normalizePurchaseOrder, poTotals, nextPoNumber, PO_CURRENCIES, PO_VAT_MODES, poStatusLabel, poStatusTone,
-  normalizeQuotation, quoteTotals, nextQuoteNumber, QUOTE_STATUSES, QUOTE_UNITS, quoteStatusLabel, quoteStatusTone, quoteValidUntil, quoteDisplayStatus,
+  normalizeQuotation, quoteTotals, isQuoteSection, nextQuoteNumber, QUOTE_STATUSES, QUOTE_UNITS, quoteStatusLabel, quoteStatusTone, quoteValidUntil, quoteDisplayStatus,
 } from "./data.js";
 
 /* ============================ formatting helpers =========================== */
@@ -6898,7 +6898,9 @@ function excelQuote(ctx, raw) {
       { header: `Rate (${cur})`, money: true }, { header: `Sub total (${cur})`, money: true }, { header: `${t.rate}% VAT`, money: true }, { header: `Total (${cur})`, money: true },
     ],
     rows: [
-      ...t.lines.filter((l) => l.description || l.sub).map((l, i) => [i + 1, l.description, l.unit, l.qty, l.rate, l.sub, l.vat, l.total]),
+      ...t.lines.filter((l) => l.section ? l.title : (l.description || l.sub)).map((l) => l.section
+        ? [l.label, String(l.title).toUpperCase(), "", "", "", l.sectionSub, l.sectionVat, l.sectionTotal]
+        : [l.no, l.description, l.unit, l.qty, l.rate, l.sub, l.vat, l.total]),
       ...(t.discount ? [["", "TOTALS BEFORE DISCOUNT", "", "", "", t.sub, t.lineVat, t.lineTotal], ["", t.discountLabel, "", "", "", -t.discount, -(t.lineVat - t.vat), -(t.lineTotal - t.grand)]] : []),
     ],
     totalsRow: t.discount ? ["", "TOTALS AFTER DISCOUNT", "", "", "", t.netSub, t.vat, t.grand] : ["", "TOTALS", "", "", "", t.sub, t.vat, t.grand],
@@ -7619,8 +7621,26 @@ function QuotationForm({ ctx, id, copyOf, reviseOf, clientId: presetClientId }) 
   const [printAfter, setPrintAfter] = useState(true);
   const set = (k) => (e) => setF((s) => ({ ...s, [k]: e.target.value }));
   const setItem = (i, k, v) => setF((s) => ({ ...s, lineItems: s.lineItems.map((it, j) => (j === i ? { ...it, [k]: v } : it)) }));
-  const addItem = () => setF((s) => ({ ...s, lineItems: [...s.lineItems, { description: "", unit: "item", qty: 1, rate: 0 }] }));
-  const rmItem = (i) => setF((s) => ({ ...s, lineItems: s.lineItems.length > 1 ? s.lineItems.filter((_, j) => j !== i) : s.lineItems }));
+  const blankItem = () => ({ description: "", unit: "item", qty: 1, rate: 0 });
+  const addItem = () => setF((s) => ({ ...s, lineItems: [...s.lineItems, blankItem()] }));
+  // A section (narrative heading) groups the items listed under it. A new
+  // section comes with its first item ready to fill in.
+  const addSection = () => setF((s) => {
+    const rows = s.lineItems;
+    const onlyBlank = rows.length === 1 && !isQuoteSection(rows[0]) && !String(rows[0].description || "").trim() && !(Number(rows[0].rate) > 0);
+    return { ...s, lineItems: onlyBlank ? [{ kind: "section", title: "" }, rows[0]] : [...rows, { kind: "section", title: "" }, blankItem()] };
+  });
+  // Add an item at the end of section i (before the next section heading).
+  const addItemToSection = (i) => setF((s) => {
+    const a = [...s.lineItems]; let j = i + 1;
+    while (j < a.length && !isQuoteSection(a[j])) j++;
+    a.splice(j, 0, blankItem());
+    return { ...s, lineItems: a };
+  });
+  const rmItem = (i) => setF((s) => {
+    const a = s.lineItems.filter((_, j) => j !== i);
+    return { ...s, lineItems: a.some((x) => !isQuoteSection(x)) ? a : s.lineItems };
+  });
   const moveItem = (i, d) => setF((s) => { const a = [...s.lineItems]; const j = i + d; if (j < 0 || j >= a.length) return s; [a[i], a[j]] = [a[j], a[i]]; return { ...s, lineItems: a }; });
   const t = quoteTotals(f);
   const cur = f.currency || "UGX";
@@ -7629,8 +7649,9 @@ function QuotationForm({ ctx, id, copyOf, reviseOf, clientId: presetClientId }) 
     if (!String(f.attn || "").trim()) return alert("Enter who the quotation is for at the client (Attn).");
     if (!String(f.quoteNo).trim()) return alert("Enter the quotation reference (Our Ref).");
     if (f.previousId && !String(f.revisionReason || "").trim()) return alert("Say what changed in this revision (e.g. 5% discount agreed with the client).");
-    const valid = f.lineItems.filter((it) => String(it.description || "").trim());
-    if (!valid.length) return alert("Add at least one item with a description.");
+    const valid = f.lineItems.filter((it) => isQuoteSection(it) ? String(it.title || "").trim() : String(it.description || "").trim());
+    if (!valid.some((it) => !isQuoteSection(it))) return alert("Add at least one item with a description.");
+    if (f.lineItems.some((it) => isQuoteSection(it) && !String(it.title || "").trim()) && !window.confirm("A section has no heading and will be left out. Its items stay in the list. Continue?")) return;
     const dup = !f.previousId && !(existing && existing.previousId) && list.find((x) => x.id !== (existing && existing.id) && (x.revisionOf || x.id) !== (existing && (existing.revisionOf || existing.id)) && String(x.quoteNo).trim().toLowerCase() === String(f.quoteNo).trim().toLowerCase());
     if (dup && !window.confirm(`Reference ${f.quoteNo} is already used by another quotation (${dup.client || dup.id}). Save anyway?`)) return;
     setBusy(true);
@@ -7640,7 +7661,9 @@ function QuotationForm({ ctx, id, copyOf, reviseOf, clientId: presetClientId }) 
       const payload = {
         ...f, client: (selClient && selClient.name) || f.client.trim(), attn: String(f.attn).trim(), quoteNo: f.quoteNo.trim(), validityDays: Number(f.validityDays) || 30, vatRate: Number(f.vatRate) || 0,
         discountType: f.discountType === "amount" ? "amount" : "percent", discountValue: Number(f.discountValue) > 0 ? Number(f.discountValue) : 0, revisionReason: String(f.revisionReason || "").trim(),
-        lineItems: valid.map((it) => ({ description: String(it.description).trim(), unit: String(it.unit || "").trim() || "item", qty: Number(it.qty) || 0, rate: Number(it.rate) || 0 })),
+        lineItems: valid.map((it) => isQuoteSection(it)
+          ? { kind: "section", title: String(it.title).trim() }
+          : { description: String(it.description).trim(), unit: String(it.unit || "").trim() || "item", qty: Number(it.qty) || 0, rate: Number(it.rate) || 0 }),
         status: nextStatus, sentAt: nextStatus === "sent" ? (f.sentAt || now) : f.sentAt, preparedBy: f.preparedBy || me, updatedAt: now,
       };
       // Approval fields are stamped by the server, never sent from here.
@@ -7707,7 +7730,7 @@ function QuotationForm({ ctx, id, copyOf, reviseOf, clientId: presetClientId }) 
           </div>
         </Card>
         <Card style={{ padding: 0 }}>
-          <CardHead title="Items" sub="Description & specification, unit, quantity and rate — totals and VAT are worked out for you" right={<Btn size="sm" variant="primary" onClick={addItem}><Plus size={14} />Add item</Btn>} />
+          <CardHead title="Items" sub="Add a section (narrative heading) to group items under it, or list items directly — totals and VAT are worked out for you" right={<div style={{ display: "flex", gap: 8, flex: "none" }}><Btn size="sm" onClick={addSection} style={{ whiteSpace: "nowrap" }}><Plus size={14} />Add section</Btn><Btn size="sm" variant="primary" onClick={addItem} style={{ whiteSpace: "nowrap" }}><Plus size={14} />Add item</Btn></div>} />
           <div style={{ overflowX: "auto" }}>
             <table style={{ width: "100%", borderCollapse: "collapse", minWidth: 860 }}>
               <thead><tr>
@@ -7717,19 +7740,33 @@ function QuotationForm({ ctx, id, copyOf, reviseOf, clientId: presetClientId }) 
               <tbody>
                 {f.lineItems.map((it, i) => {
                   const l = t.lines[i] || { sub: 0, vat: 0, total: 0 };
+                  const mover = (
+                    <>
+                      <button type="button" onClick={() => moveItem(i, -1)} disabled={i === 0} title="Move up" style={{ border: "none", background: "transparent", cursor: "pointer", color: "var(--muted)", padding: 2 }}><ChevronUp size={14} /></button>
+                      <button type="button" onClick={() => moveItem(i, 1)} disabled={i === f.lineItems.length - 1} title="Move down" style={{ border: "none", background: "transparent", cursor: "pointer", color: "var(--muted)", padding: 2 }}><ChevronDown size={14} /></button>
+                      <button type="button" onClick={() => rmItem(i)} title={isQuoteSection(it) ? "Remove section heading (its items stay)" : "Remove item"} style={{ border: "none", background: "transparent", cursor: "pointer", color: "var(--danger)", padding: 2 }}><X size={14} /></button>
+                    </>
+                  );
+                  if (isQuoteSection(it)) return (
+                    <tr key={i} style={{ background: "var(--accent-dim)" }}>
+                      <td style={{ ...td, paddingTop: 12, fontWeight: 800, color: "var(--brand)" }}>{l.label}</td>
+                      <td colSpan={4} style={td}>
+                        <textarea value={it.title} onChange={(e) => setItem(i, "title", e.target.value)} rows={2} placeholder="Section heading / narrative — e.g. Electrical installation works at Shell Nasuti" style={{ ...controlStyle, resize: "vertical", minHeight: 40, fontSize: 13, fontWeight: 700 }} />
+                        <button type="button" onClick={() => addItemToSection(i)} style={{ marginTop: 6, border: "none", background: "transparent", color: "var(--brand)", cursor: "pointer", fontSize: 12, fontWeight: 600, padding: 0, display: "inline-flex", alignItems: "center", gap: 4 }}><Plus size={12} />Add item to this section</button>
+                      </td>
+                      <td style={{ ...num, color: "var(--text-2)" }} title="Section sub total">{l.count ? fmtN(l.sectionSub) : ""}</td><td style={{ ...num, color: "var(--text-2)" }}>{l.count ? fmtN(l.sectionVat) : ""}</td><td style={{ ...num, fontWeight: 700, color: "var(--brand)" }}>{l.count ? fmtN(l.sectionTotal) : ""}</td>
+                      <td style={{ ...td, whiteSpace: "nowrap", paddingTop: 9 }}>{mover}</td>
+                    </tr>
+                  );
                   return (
                     <tr key={i}>
-                      <td style={{ ...td, paddingTop: 12, color: "var(--muted)" }}>{i + 1}</td>
+                      <td style={{ ...td, paddingTop: 12, color: "var(--muted)" }}>{l.no || i + 1}</td>
                       <td style={td}><textarea value={it.description} onChange={(e) => setItem(i, "description", e.target.value)} rows={2} placeholder="e.g. Supply of 2.5 mm sq XLPE/PVC SWA cable" style={{ ...controlStyle, resize: "vertical", minHeight: 40, fontSize: 13 }} /></td>
                       <td style={td}><Input list="gla-quote-units" value={it.unit} onChange={(e) => setItem(i, "unit", e.target.value)} /></td>
                       <td style={td}><Input type="number" min={0} value={it.qty} onChange={(e) => setItem(i, "qty", e.target.value)} /></td>
                       <td style={td}><Input type="number" min={0} value={it.rate} onChange={(e) => setItem(i, "rate", e.target.value)} /></td>
                       <td style={num}>{fmtN(l.sub)}</td><td style={num}>{fmtN(l.vat)}</td><td style={{ ...num, fontWeight: 700 }}>{fmtN(l.total)}</td>
-                      <td style={{ ...td, whiteSpace: "nowrap", paddingTop: 9 }}>
-                        <button type="button" onClick={() => moveItem(i, -1)} disabled={i === 0} title="Move up" style={{ border: "none", background: "transparent", cursor: "pointer", color: "var(--muted)", padding: 2 }}><ChevronUp size={14} /></button>
-                        <button type="button" onClick={() => moveItem(i, 1)} disabled={i === f.lineItems.length - 1} title="Move down" style={{ border: "none", background: "transparent", cursor: "pointer", color: "var(--muted)", padding: 2 }}><ChevronDown size={14} /></button>
-                        <button type="button" onClick={() => rmItem(i)} title="Remove item" style={{ border: "none", background: "transparent", cursor: "pointer", color: "var(--danger)", padding: 2 }}><X size={14} /></button>
-                      </td>
+                      <td style={{ ...td, whiteSpace: "nowrap", paddingTop: 9 }}>{mover}</td>
                     </tr>
                   );
                 })}
@@ -7852,9 +7889,15 @@ function QuotationPreview({ ctx, q: raw }) {
               <th style={{ ...th, textAlign: "right" }}>Sub total</th><th style={{ ...th, textAlign: "right" }}>{t.rate}% VAT</th><th style={{ ...th, textAlign: "right" }}>Sub total</th>
             </tr></thead>
             <tbody>
-              {t.lines.map((l, i) => (
+              {t.lines.map((l, i) => l.section ? (
+                <tr key={i} style={{ background: "var(--accent-dim)" }}>
+                  <td style={{ ...td, fontWeight: 800, color: "var(--brand)" }}>{l.label}</td>
+                  <td colSpan={4} style={{ ...td, fontWeight: 800, whiteSpace: "pre-wrap" }}>{l.title}</td>
+                  <td style={{ ...td, ...rt, color: "var(--text-2)" }}>{l.count ? fmtN(l.sectionSub) : ""}</td><td style={{ ...td, ...rt, color: "var(--text-2)" }}>{l.count ? fmtN(l.sectionVat) : ""}</td><td style={{ ...td, ...rt, fontWeight: 700 }}>{l.count ? fmtN(l.sectionTotal) : ""}</td>
+                </tr>
+              ) : (
                 <tr key={i}>
-                  <td style={td}>{i + 1}</td><td style={{ ...td, whiteSpace: "pre-wrap" }}>{l.description}</td><td style={td}>{l.unit}</td>
+                  <td style={td}>{l.no}</td><td style={{ ...td, whiteSpace: "pre-wrap" }}>{l.description}</td><td style={td}>{l.unit}</td>
                   <td style={{ ...td, ...rt }}>{fmtN(l.qty)}</td><td style={{ ...td, ...rt }}>{fmtN(l.rate)}</td><td style={{ ...td, ...rt }}>{fmtN(l.sub)}</td><td style={{ ...td, ...rt }}>{fmtN(l.vat)}</td><td style={{ ...td, ...rt, fontWeight: 600 }}>{fmtN(l.total)}</td>
                 </tr>
               ))}

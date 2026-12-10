@@ -502,8 +502,12 @@ export const sameClientName = (a, b) => String(a || "").trim().toLowerCase().rep
 export const clientOfQuote = (q, clients) => (clients || []).find((c) => c.id === q.clientId) || (q.clientId ? null : (clients || []).find((c) => sameClientName(c.name, q.client))) || null;
 
 export function normalizeQuotation(q = {}) {
+  // Rows are items or section headings ({ kind: "section", title }) that group
+  // the items listed under them.
   const lineItems = (Array.isArray(q.lineItems) ? q.lineItems : [])
-    .map((li) => ({ description: li.description || "", unit: li.unit || "item", qty: Number(li.qty) || 0, rate: Number(li.rate) || 0 }));
+    .map((li) => (li && li.kind === "section")
+      ? { kind: "section", title: li.title || li.description || "" }
+      : { description: li.description || "", unit: li.unit || "item", qty: Number(li.qty) || 0, rate: Number(li.rate) || 0 });
   return {
     id: q.id,
     quoteNo: q.quoteNo || "",
@@ -546,12 +550,25 @@ export function normalizeQuotation(q = {}) {
 }
 // Per-line and overall totals. VAT is added on top of each line (as in the
 // Global Link quotation template: Sub total, 18% VAT, Sub total incl. VAT).
+export const isQuoteSection = (li) => !!(li && li.kind === "section");
+// Section letters: A, B, … Z, AA, AB …
+export const quoteSectionLetter = (n) => { let s = "", x = n + 1; while (x > 0) { const m = (x - 1) % 26; s = String.fromCharCode(65 + m) + s; x = Math.floor((x - 1) / 26); } return s; };
 export function quoteTotals(q) {
   const rate = Number(q && q.vatRate) || 0;
+  // Items are numbered 1, 2, 3 … restarting under each section (sections are
+  // lettered A, B, C …); each section row carries the subtotal of its items.
+  let secNo = -1, itemNo = 0, sec = null;
   const lines = ((q && q.lineItems) || []).map((li) => {
+    if (isQuoteSection(li)) {
+      secNo += 1; itemNo = 0;
+      sec = { ...li, section: true, label: quoteSectionLetter(secNo), sub: 0, vat: 0, total: 0, sectionSub: 0, sectionVat: 0, sectionTotal: 0, count: 0 };
+      return sec;
+    }
     const sub = Math.round((Number(li.qty) || 0) * (Number(li.rate) || 0));
     const vat = Math.round(sub * rate / 100);
-    return { ...li, sub, vat, total: sub + vat };
+    itemNo += 1;
+    if (sec) { sec.sectionSub += sub; sec.sectionVat += vat; sec.sectionTotal += sub + vat; sec.count += 1; }
+    return { ...li, sub, vat, total: sub + vat, no: itemNo, label: sec ? `${sec.label}.${itemNo}` : String(itemNo) };
   });
   const sub = lines.reduce((a, l) => a + l.sub, 0);
   const lineVat = lines.reduce((a, l) => a + l.vat, 0);
@@ -563,7 +580,8 @@ export function quoteTotals(q) {
   const vat = discount ? Math.round(netSub * rate / 100) : lineVat;
   const discountLabel = discount ? (q.discountType === "amount" ? "Less discount" : `Less discount (${dv}%)`) : "";
   // sub/lineVat/lineTotal: the items as listed; netSub/vat/grand: what is payable.
-  return { lines, sub, lineVat, lineTotal, discount, discountLabel, netSub, vat, grand: netSub + vat, rate };
+  const hasSections = lines.some((l) => l.section);
+  return { lines, items: lines.filter((l) => !l.section), hasSections, sub, lineVat, lineTotal, discount, discountLabel, netSub, vat, grand: netSub + vat, rate };
 }
 // Valid-until date and whether an unanswered quote has lapsed.
 export const quoteValidUntil = (q) => { const d = new Date((q.date || "") + "T00:00:00"); if (isNaN(d)) return ""; d.setDate(d.getDate() + (Number(q.validityDays) || 30)); return d.toISOString().slice(0, 10); };
