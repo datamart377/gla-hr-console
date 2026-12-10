@@ -4923,7 +4923,14 @@ function ClockInModal({ ctx, empId }) {
   };
   // The person confirms the site when the reading fits more than one.
   const chooseSite = (id) => { setSiteId(id); if (pos) setMatch(matchGeofence(pos.lat, pos.lng, pos.accuracy, id)); };
+  // One clock-in per confirmation: the button locks while saving so repeated
+  // taps on a slow connection can't record the same clock-in several times.
+  const [saving, setSaving] = useState(false);
+  const savingRef = React.useRef(false);
   const confirm = async () => {
+    if (savingRef.current) return;
+    savingRef.current = true; setSaving(true);
+    try {
     const now = new Date();
     const hhmm = String(now.getHours()).padStart(2, "0") + ":" + String(now.getMinutes()).padStart(2, "0");
     const ymd = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, "0")}-${String(now.getDate()).padStart(2, "0")}`;
@@ -4942,11 +4949,16 @@ function ClockInModal({ ctx, empId }) {
         nearbySites: match.candidates.map((c) => ({ id: c.fence.id, name: c.fence.name, distanceM: Math.round(c.distanceM) })),
       } : {}),
     });
-    await ctx.reload(); close();
+    close();
+    ctx.reload().catch(() => {});
+    } catch (e) {
+      savingRef.current = false; setSaving(false);
+      alert("Couldn't record your clock-in — check your connection and try again.\n\n" + (e && e.message ? e.message : ""));
+    }
   };
 
   let footer = <Btn onClick={close}>Close</Btn>;
-  if (phase === "located") footer = <><Btn onClick={close}>Cancel</Btn><Btn variant="primary" onClick={confirm}><Check size={15} />Confirm clock-in</Btn></>;
+  if (phase === "located") footer = <><Btn onClick={close} disabled={saving}>Cancel</Btn><Btn variant="primary" onClick={confirm} disabled={saving}><Check size={15} />{saving ? "Saving…" : "Confirm clock-in"}</Btn></>;
 
   return (
     <Modal title="Phone clock-in" sub={emp ? `${emp.firstName} ${emp.lastName} · ${emp.jobTitle}` : ""} onClose={close} footer={footer}>

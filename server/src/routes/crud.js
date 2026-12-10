@@ -148,6 +148,35 @@ async function lowestFreeCreditNoteNo(date, exceptId) {
   let n = 1; while (used.has(n)) n++;
   return `CN-${String(n).padStart(3, "0")}-${yy}`;
 }
+// Per-key request serialisation (single server instance): used so two
+// clock-in requests from the same person can't both be written at once.
+const keyLocks = new Map();
+function holdKeyLock(key, res) {
+  const prev = keyLocks.get(key) || Promise.resolve();
+  let release;
+  const mine = new Promise((r) => { release = r; });
+  const tail = prev.then(() => mine);
+  keyLocks.set(key, tail);
+  let done = false;
+  const free = () => { if (!done) { done = true; release(); if (keyLocks.get(key) === tail) keyLocks.delete(key); } };
+  res.on("finish", free); res.on("close", free);
+  setTimeout(free, 15000).unref?.();
+  return prev;
+}
+const hhmmToMin = (t) => { const m = /^(\d{1,2}):(\d{2})/.exec(String(t || "")); return m ? Number(m[1]) * 60 + Number(m[2]) : null; };
+// A GPS clock-in for the same person, day and site within a few minutes of an
+// existing one is a repeat (double tap / retry on a slow network), not a new
+// clock-in: the existing record is returned instead of writing another.
+const CLOCKIN_REPEAT_MIN = 5;
+async function findRepeatClockIn(body) {
+  if (!body || !body.empId || !body.date || !body.clockIn || body.lat == null) return null;
+  const t = hhmmToMin(body.clockIn);
+  const { rows } = await query(
+    `SELECT id, doc FROM attendance WHERE doc->>'empId' = $1 AND doc->>'date' = $2 AND COALESCE(doc->>'site', '') = $3`,
+    [String(body.empId), String(body.date), String(body.site || "")]);
+  return rows.map(rowToRecord).find((r) => { const u = hhmmToMin(r.clockIn); return t != null && u != null && Math.abs(t - u) < CLOCKIN_REPEAT_MIN; }) || null;
+}
+
 // Credit note numbers are "lowest free" — serialise saves so two people saving
 // at the same moment can't both be given the same number. The lock is held
 // until the response is sent (the row is written by then).
@@ -720,6 +749,11 @@ export function crudRouter(table) {
       if (!(await mgmtFor(req, table, "write"))) {
         if (!STAFF_CREATE.has(table)) return res.status(403).json({ error: "You do not have permission to create this record." });
         body[OWN_FIELD[table]] = req.user.empId; // force the new row to belong to the caller
+      }
+      if (table === "attendance" && body.lat != null) {
+        await holdKeyLock("clockin:" + (body.empId || ""), res);
+        const repeat = await findRepeatClockIn(body);
+        if (repeat) return res.status(200).json({ ...repeat, duplicate: true });
       }
       if (table === "employees") {
         const { out, problem } = restoreEmpDocs(body, null);
