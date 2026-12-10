@@ -404,10 +404,11 @@ const voDate = (s) => { if (!s) return "—"; try { return new Date(s).toLocaleD
 
 // A row of signature boxes (no "Approved Signatory" heading), used twice on the
 // voucher: the approval trail, then the paid-by / received-by line.
-function drawVoucherSignRow(doc, startY, cols) {
+function drawVoucherSignRow(doc, startY, cols, slots) {
   const pageW = doc.internal.pageSize.getWidth();
   const lineY = startY + 34;
-  const colW = (pageW - MARGIN * 2) / cols.length;
+  // slots: lay the columns out on a wider grid (e.g. one box in a two-column row).
+  const colW = (pageW - MARGIN * 2) / Math.max(cols.length, slots || 0);
   let extra = 0;
   cols.forEach((s, i) => {
     const cx = MARGIN + colW * i + colW / 2;
@@ -582,12 +583,12 @@ export function downloadRequisitionVoucherPdf(req, opts = {}) {
     ...(financeDirect ? [] : [{ title: req.firstApproval === "finance" || req.route === "finance_first" || (req.status === "pending_supervisor") ? "Finance (1st approval)" : "Supervisor (1st level)", name: req.supervisor ? req.supervisor.name : "—", signedText: req.supervisor ? req.supervisor.name : null, meta: req.supervisor ? "Approved " + voDate(req.supervisor.at) : "Pending" }]),
     { title: financeDirect ? "Approved by" : "Approved by (final)", name: req.admin ? req.admin.name : "—", signedText: req.admin ? req.admin.name : null, meta: req.admin ? "Approved " + voDate(req.admin.at) : "Pending" },
   ]);
+  // No payee "Received by" signature — only Finance's "Paid by", under "Requested by".
   drawVoucherSignRow(doc, sy + 14, [
     req.payment && req.payment.byName
       ? { title: "Paid by (Finance / Accounts)", name: req.payment.byName, meta: `Paid ${voDate(req.payment.at)}${req.payment.source ? ` · ${req.payment.source}` : ""}` }
       : { title: "Paid by (Finance / Accounts)", name: "", meta: "Signature & date" },
-    { title: "Received by (Payee)", name: req.requesterName || "", meta: "Signature & date" },
-  ]);
+  ], financeDirect ? 2 : 3);
 
   drawFooters(doc);
   doc.save(`Payment-Voucher-${voucherNo.replace(/\//g, "-")}.pdf`);
