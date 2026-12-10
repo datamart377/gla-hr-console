@@ -110,8 +110,36 @@ function stripPay(rec, empId) {
 // Purchase orders: anyone other than HR/Admin (e.g. Finance) prepares POs for
 // HR & Admin approval — their create/edit always lands as "pending_approval".
 // Only HR/Admin issue (approve) or reject; the approval is stamped here.
+// A purchase order states how it will be paid: method → option → details.
+const PO_PAY_OPTIONS = { Cash: ["Cash at Counter", "Mobile Money", "Cheque"], Credit: ["Postdated Cheque", "Bank Transfer"] };
+const PO_PAY_KEYS = ["paymentMethod", "paymentOption", "momoProvider", "chequeNo", "chequeBank", "chequeBankOther"];
+function poPaymentProblem(po) {
+  if (!PO_PAY_OPTIONS[po.paymentMethod]) return "Choose a payment method (Cash or Credit).";
+  if (!PO_PAY_OPTIONS[po.paymentMethod].includes(po.paymentOption)) return "Choose a payment option for the payment method.";
+  if (po.paymentOption === "Mobile Money" && !["MTN", "Airtel", "Other"].includes(po.momoProvider)) return "Choose the mobile money provider.";
+  if (["Cheque", "Postdated Cheque"].includes(po.paymentOption)) {
+    if (!String(po.chequeNo || "").trim()) return "Enter the cheque number.";
+    if (!String(po.chequeBank || "").trim()) return "Choose the cheque's bank.";
+    if (po.chequeBank === "Other" && !String(po.chequeBankOther || "").trim()) return "Enter the cheque's bank name.";
+  }
+  return null;
+}
+// Keep only the details that apply to the chosen option.
+function tidyPoPayment(po) {
+  if (po.paymentOption !== "Mobile Money") po.momoProvider = "";
+  if (!["Cheque", "Postdated Cheque"].includes(po.paymentOption)) { po.chequeNo = ""; po.chequeBank = ""; po.chequeBankOther = ""; }
+  else if (po.chequeBank !== "Other") po.chequeBankOther = "";
+}
 async function shapePurchaseOrder(req, patch, existing) {
   const now = new Date().toISOString();
+  // New orders, and any change to the payment details, must be complete.
+  if (!existing || PO_PAY_KEYS.some((k) => k in patch)) {
+    const merged = { ...(existing || {}), ...patch };
+    const problem = poPaymentProblem(merged);
+    if (problem) return { error: problem };
+    PO_PAY_KEYS.forEach((k) => { patch[k] = String(merged[k] || "").trim(); });
+    tidyPoPayment(patch);
+  }
   const approver = isHrAdmin(req);
   const out = { ...patch };
   if (!approver) {
@@ -783,6 +811,7 @@ export function crudRouter(table) {
       }
       const id = body.id || genId(table);
       const shaped = table === "purchase_orders" ? await shapePurchaseOrder(req, body, null) : body;
+      if (shaped && shaped.error) return res.status(400).json({ error: shaped.error });
       const { id: _omit, ...doc } = shaped;
       const { rows } = await query(
         `INSERT INTO ${table} (id, doc) VALUES ($1, $2) RETURNING id, doc`,
@@ -845,6 +874,7 @@ export function crudRouter(table) {
       if (table === "purchase_orders") {
         const cur = await query(`SELECT doc FROM purchase_orders WHERE id = $1`, [req.params.id]);
         patch = await shapePurchaseOrder(req, patch, cur.rows[0] ? cur.rows[0].doc : null);
+        if (patch && patch.error) return res.status(400).json({ error: patch.error });
       }
       if (table === "quotations") {
         const problem = await linkQuoteClient(patch, false);

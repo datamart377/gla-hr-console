@@ -39,6 +39,7 @@ import {
   GEOFENCES, matchGeofence, geoVerdictOf, formatDistance, setGeofences, getGeofences,
   timeToMinutes, minutesToTime, LATE_THRESHOLD_MIN,
   normalizePurchaseOrder, poTotals, nextPoNumber, PO_CURRENCIES, PO_VAT_MODES, poStatusLabel, poStatusTone,
+  PO_PAYMENT_METHODS, PO_PAYMENT_OPTIONS, PO_MOMO_PROVIDERS, PO_CHEQUE_BANKS, poNeedsMomo, poNeedsCheque, poPaymentErrors, poPaymentText,
   normalizeQuotation, quoteTotals, isQuoteSection, nextQuoteNumber, QUOTE_STATUSES, QUOTE_UNITS, QUOTE_UNIT_LIST, QUOTE_UNIT_GROUPS, QUOTE_DEFAULT_UNIT, quoteStatusLabel, quoteStatusTone, quoteValidUntil, quoteDisplayStatus,
 } from "./data.js";
 
@@ -8044,6 +8045,7 @@ function PurchaseOrders({ ctx }) {
             { label: "Supplier", render: (p) => <div><div style={{ fontWeight: 600, color: "var(--text)" }}>{p.supplierName || "—"}</div><div style={{ fontSize: 11.5, color: "var(--muted)" }}>{p.quoteNo ? `Quote ${p.quoteNo}` : "no quote ref"}</div></div> },
             { label: "Date", render: (p) => reqDate(p.date) },
             { label: "Items", render: (p) => (p.lineItems || []).length },
+            { label: "Payment", render: (p) => p.paymentMethod ? <div style={{ fontSize: 12 }}><div style={{ fontWeight: 600 }}>{p.paymentMethod}</div><div style={{ color: "var(--muted)" }}>{poPaymentText(p).replace(/^[^·]*·\s*/, "")}</div></div> : <span style={{ color: "var(--muted)" }}>—</span> },
             { label: "Total", render: (p) => <span className="mono">{(p.currency || "UGX")} {fmtN(poTotals(p).grand)}</span> },
             { label: "Status", render: (p) => <div><Pill tone={poStatusTone(p.status)}>{poStatusLabel(p.status)}</Pill>{p.approval && p.status === "issued" && <div style={{ fontSize: 11, color: "var(--muted)", marginTop: 3 }}>by {p.approval.name}</div>}{p.status === "rejected" && p.rejection && p.rejection.reason && <div style={{ fontSize: 11, color: "var(--danger)", marginTop: 3 }} title={p.rejection.reason}>{String(p.rejection.reason).slice(0, 40)}</div>}</div> },
             { label: "", render: (p) => (
@@ -8092,8 +8094,19 @@ function PurchaseOrderForm({ ctx, id }) {
   const rmItem = (i) => setF((s) => ({ ...s, lineItems: s.lineItems.length > 1 ? s.lineItems.filter((_, j) => j !== i) : s.lineItems }));
   const tot = poTotals(f);
   const cur = f.currency || "UGX";
+  // Payment method → option → extra details. Changing the method clears the
+  // option and details; changing the option clears details that no longer apply.
+  const [showErr, setShowErr] = useState(false);
+  const payErr = poPaymentErrors(f);
+  const setPayMethod = (v) => setF((s) => ({ ...s, paymentMethod: v, paymentOption: "", momoProvider: "", chequeNo: "", chequeBank: "", chequeBankOther: "" }));
+  const setPayOption = (v) => setF((s) => ({ ...s, paymentOption: v,
+    momoProvider: poNeedsMomo(v) ? s.momoProvider : "",
+    ...(poNeedsCheque(v) ? {} : { chequeNo: "", chequeBank: "", chequeBankOther: "" }) }));
+  const errMsg = (k) => (showErr && payErr[k] ? <span style={{ color: "var(--danger)", fontWeight: 600 }}>{payErr[k]}</span> : undefined);
+  const errBox = (k) => (showErr && payErr[k] ? { borderColor: "var(--danger)", boxShadow: "0 0 0 1px var(--danger)" } : {});
   const save = async () => {
     if (!f.supplierId) return alert("Select the supplier this order is for.");
+    if (Object.keys(payErr).length) { setShowErr(true); return; }
     const valid = f.lineItems.filter((it) => (it.description || "").trim() && (Number(it.qty) || 0) > 0);
     if (!valid.length) return alert("Add at least one line item with a description and quantity.");
     setBusy(true);
@@ -8128,6 +8141,15 @@ function PurchaseOrderForm({ ctx, id }) {
           <div style={{ padding: "16px 20px", display: "grid", gridTemplateColumns: "1fr 1fr", gap: 14 }}>
             <Field label="Supplier" required><Select value={f.supplierId} onChange={(e) => pickSupplier(e.target.value)} options={[{ value: "", label: "— select supplier —" }, ...suppliers.map((s) => ({ value: s.id, label: s.name }))]} /></Field>
             <Field label="Supplier quote no." hint="The reference on the quotation they shared"><Input value={f.quoteNo} onChange={set("quoteNo")} placeholder="e.g. CO-P-26-01958" /></Field>
+            <Field label="Payment method" required hint={errMsg("paymentMethod")}><Select value={f.paymentMethod} onChange={(e) => setPayMethod(e.target.value)} style={errBox("paymentMethod")} options={[{ value: "", label: "— select payment method —" }, ...PO_PAYMENT_METHODS]} /></Field>
+            {f.paymentMethod
+              ? <Field label="Payment option" required hint={errMsg("paymentOption")}><Select value={f.paymentOption} onChange={(e) => setPayOption(e.target.value)} style={errBox("paymentOption")} options={[{ value: "", label: "— select payment option —" }, ...(PO_PAYMENT_OPTIONS[f.paymentMethod] || [])]} /></Field>
+              : <div />}
+            {poNeedsMomo(f.paymentOption) && <Field label="Mobile money provider" required hint={errMsg("momoProvider")}><Select value={f.momoProvider} onChange={set("momoProvider")} style={errBox("momoProvider")} options={[{ value: "", label: "— select provider —" }, ...PO_MOMO_PROVIDERS]} /></Field>}
+            {poNeedsMomo(f.paymentOption) && <div />}
+            {poNeedsCheque(f.paymentOption) && <Field label="Cheque number" required hint={errMsg("chequeNo")}><Input value={f.chequeNo} onChange={set("chequeNo")} style={errBox("chequeNo")} placeholder="e.g. 001234" /></Field>}
+            {poNeedsCheque(f.paymentOption) && <Field label="Bank" required hint={errMsg("chequeBank")}><Select value={f.chequeBank} onChange={(e) => { const v = e.target.value; setF((s) => ({ ...s, chequeBank: v, chequeBankOther: v === "Other" ? s.chequeBankOther : "" })); }} style={errBox("chequeBank")} options={[{ value: "", label: "— select bank —" }, ...PO_CHEQUE_BANKS]} /></Field>}
+            {poNeedsCheque(f.paymentOption) && f.chequeBank === "Other" && <><div /><Field label="Bank name" required hint={errMsg("chequeBankOther")}><Input value={f.chequeBankOther} onChange={set("chequeBankOther")} style={errBox("chequeBankOther")} placeholder="Name of the bank" /></Field></>}
             <Field label="PO number"><Input value={f.poNo} onChange={set("poNo")} /></Field>
             <Field label="Date"><Input type="date" value={f.date} onChange={set("date")} /></Field>
             <Field label="Currency"><Select value={f.currency} onChange={setCurrency} options={PO_CURRENCIES.map((c) => ({ value: c, label: c }))} /></Field>

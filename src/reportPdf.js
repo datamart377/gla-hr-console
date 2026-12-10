@@ -19,7 +19,7 @@ import { GLA_HEADER, GLA_HEADER_RATIO } from "./header.js";
 // Letterhead text + signatories live in a tiny dependency-free module so the
 // app can import them without loading jsPDF. Re-exported here for compatibility.
 import { COMPANY, setReportCompany, SIGNATORIES, setReportSignatories, signatureFor, isSigImage, samePerson, sigContactLines, signatoryFor, titleEyebrow, quoteSignatures } from "./reportConstants.js";
-import { quoteTotals, quoteRef } from "./data.js";
+import { quoteTotals, quoteRef, poPaymentText } from "./data.js";
 export { COMPANY, setReportCompany, SIGNATORIES, setReportSignatories };
 
 /* -------------------------------- palette -------------------------------- */
@@ -988,6 +988,7 @@ export function downloadPurchaseOrderPdf(po, opts = {}) {
     [{ content: "Address", styles: kcell }, po.supplierAddress || "—", { content: "Date", styles: kcell }, voDate(po.date)],
     [{ content: "Contact person", styles: kcell }, po.contactPerson || "—", { content: "Supplier quote no.", styles: kcell }, po.quoteNo || "—"],
     [{ content: "Supplier TIN", styles: kcell }, po.supplierTin || "—", { content: "Currency", styles: kcell }, cur],
+    ...(poPaymentText(po) ? [[{ content: "Payment", styles: kcell }, { content: poPaymentText(po), colSpan: 3 }]] : []),
   ];
   const keyW = 96, valW = (pageW - MARGIN * 2 - keyW * 2) / 2;
   y = runTable(doc, { body: detailRows, startY: y + 2, guard, columnStyles: { 0: { cellWidth: keyW }, 1: { cellWidth: valW }, 2: { cellWidth: keyW }, 3: { cellWidth: valW } } });

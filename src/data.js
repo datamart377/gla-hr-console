@@ -414,6 +414,45 @@ export function nextPoNumber(existing = [], currency = "UGX") {
   return `Gla/${currency === "UGX" ? "Local" : "Intl"}/${String(n).padStart(3, "0")}/${yy}`;
 }
 
+// Payment method → payment options → extra details required on a PO.
+export const PO_PAYMENT_METHODS = ["Cash", "Credit"];
+export const PO_PAYMENT_OPTIONS = {
+  Cash: ["Cash at Counter", "Mobile Money", "Cheque"],
+  Credit: ["Postdated Cheque", "Bank Transfer"],
+};
+export const PO_MOMO_PROVIDERS = ["MTN", "Airtel", "Other"];
+export const PO_CHEQUE_BANKS = [
+  "ABC Capital Bank", "Absa Bank Uganda", "Afriland First Bank", "Bank of Africa Uganda", "Bank of Baroda Uganda", "Bank of India Uganda",
+  "Cairo Bank Uganda", "Centenary Bank", "Citibank Uganda", "dfcu Bank", "Diamond Trust Bank", "Ecobank Uganda", "Equity Bank Uganda",
+  "Exim Bank Uganda", "Finance Trust Bank", "Guaranty Trust Bank", "Housing Finance Bank", "I&M Bank Uganda", "KCB Bank Uganda",
+  "NCBA Bank Uganda", "Opportunity Bank", "PostBank Uganda", "Stanbic Bank Uganda", "Standard Chartered Bank Uganda", "Tropical Bank",
+  "United Bank for Africa", "Other",
+];
+export const poNeedsMomo = (opt) => opt === "Mobile Money";
+export const poNeedsCheque = (opt) => opt === "Cheque" || opt === "Postdated Cheque";
+// Missing payment details: { field: message }. Empty object when complete.
+export function poPaymentErrors(po = {}) {
+  const e = {};
+  if (!PO_PAYMENT_METHODS.includes(po.paymentMethod)) { e.paymentMethod = "Choose a payment method."; return e; }
+  if (!(PO_PAYMENT_OPTIONS[po.paymentMethod] || []).includes(po.paymentOption)) { e.paymentOption = "Choose a payment option."; return e; }
+  if (poNeedsMomo(po.paymentOption) && !PO_MOMO_PROVIDERS.includes(po.momoProvider)) e.momoProvider = "Choose the mobile money provider.";
+  if (poNeedsCheque(po.paymentOption)) {
+    if (!String(po.chequeNo || "").trim()) e.chequeNo = "Enter the cheque number.";
+    if (!String(po.chequeBank || "").trim()) e.chequeBank = "Choose the bank.";
+    else if (po.chequeBank === "Other" && !String(po.chequeBankOther || "").trim()) e.chequeBankOther = "Enter the bank name.";
+  }
+  return e;
+}
+// One-line summary for lists and the printed PO, e.g. "Cash · Cheque no. 001234 (Stanbic Bank Uganda)".
+export function poPaymentText(po = {}) {
+  if (!po.paymentMethod) return "";
+  const bank = po.chequeBank === "Other" ? po.chequeBankOther : po.chequeBank;
+  let s = `${po.paymentMethod}${po.paymentOption ? ` · ${po.paymentOption}` : ""}`;
+  if (poNeedsMomo(po.paymentOption) && po.momoProvider) s += ` (${po.momoProvider})`;
+  if (poNeedsCheque(po.paymentOption)) s += `${po.chequeNo ? ` no. ${po.chequeNo}` : ""}${bank ? ` — ${bank}` : ""}`;
+  return s;
+}
+
 export function normalizePurchaseOrder(po = {}) {
   const lineItems = (Array.isArray(po.lineItems) ? po.lineItems : [])
     .map((li) => ({ code: li.code || "", description: li.description || "", qty: Number(li.qty) || 0, unit: li.unit || "", unitPrice: Number(li.unitPrice) || 0 }));
@@ -434,6 +473,13 @@ export function normalizePurchaseOrder(po = {}) {
     iban: po.iban || "",
     swiftCode: po.swiftCode || "",
     quoteNo: po.quoteNo || "",
+    // How Global Link will pay: method → option → extra details.
+    paymentMethod: po.paymentMethod || "",
+    paymentOption: po.paymentOption || "",
+    momoProvider: po.momoProvider || "",
+    chequeNo: po.chequeNo || "",
+    chequeBank: po.chequeBank || "",
+    chequeBankOther: po.chequeBankOther || "",
     date: po.date || new Date().toISOString().slice(0, 10),
     currency: po.currency || "UGX",
     vatMode: po.vatMode || "inclusive",
