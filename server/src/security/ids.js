@@ -405,6 +405,8 @@ export function startHousekeeping() {
     try {
       await query(`DELETE FROM security_events WHERE at < now() - ($1 || ' days')::interval`, [String(RULES.retentionDays)]);
       await query(`DELETE FROM security_blocks WHERE expires_at IS NOT NULL AND expires_at < now() - interval '7 days'`);
+      // Spent or expired password-reset / account-setup links are no longer needed.
+      await query(`DELETE FROM password_resets WHERE expires_at < now() - interval '30 days'`);
     } catch (e) { console.error("[ids] housekeeping:", e.message); }
   };
   setTimeout(run, 30_000).unref();

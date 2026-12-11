@@ -715,9 +715,25 @@ export function crudRouter(table) {
   // LIST
   router.get("/", async (req, res, next) => {
     try {
-      const { rows } = await query(`SELECT id, doc FROM ${table} ORDER BY created_at ASC`);
-      let recs = rows.map(rowToRecord);
       const asMgmt = await mgmtFor(req, table, "read");
+      const staffUser = !isMgmt(req);
+      const empId = req.user.empId;
+      // Work out what this user may see BEFORE reading, so the database only
+      // reads those rows: nothing for a collection they have no access to, and
+      // only their own rows for self-service collections (uses the 045 indexes).
+      // The filtering below still applies as before.
+      const own = OWN_FIELD[table];
+      const noAccess = (isMgmt(req) && !asMgmt && table !== "payroll_runs")
+        || (staffUser && table !== "payroll_runs" && table !== "requisitions" && !own && !STAFF_CONFIG_READ.has(table));
+      if (noAccess) return res.json([]);
+      let sql = `SELECT id, doc FROM ${table}`, params = [];
+      if (staffUser && own && table !== "requisitions") {
+        if (!empId) return res.json([]);
+        if (own === "__self__") { sql += ` WHERE id = $1`; params = [empId]; }
+        else { sql += ` WHERE doc->>'${own}' = $1`; params = [empId]; }
+      }
+      const { rows } = await query(`${sql} ORDER BY created_at ASC`, params);
+      let recs = rows.map(rowToRecord);
       if (isMgmt(req) && !asMgmt && table === "payroll_runs") {
         // Management without Payroll: keep each run (month/status drive advance
         // recovery) but only their own row inside it.
@@ -725,7 +741,6 @@ export function crudRouter(table) {
       } else if (isMgmt(req) && !asMgmt) {
         recs = []; // a module this role doesn't have (e.g. Quotations)
       } else if (!isMgmt(req)) {
-        const empId = req.user.empId;
         if (table === "payroll_runs") {
           recs = recs.map((r) => shapeForStaff(table, r, empId)).filter((r) => (r.rows || []).length);
         } else if (table === "requisitions") {
