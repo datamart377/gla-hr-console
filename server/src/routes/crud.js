@@ -791,6 +791,7 @@ export function crudRouter(table) {
         if (repeat) return res.status(200).json({ ...repeat, duplicate: true });
       }
       if (HR_ADMIN_WRITE.has(table) && !isHrAdmin(req)) return res.status(403).json({ error: "Only HR & Admin can add Operating Costs beneficiaries." });
+      if (table === "employees" && (body.payeOff || body.nssfOff) && !isHrAdmin(req)) return res.status(403).json({ error: "Only HR & Admin can switch PAYE or NSSF deductions off." });
       if (table === "employees") {
         const { out, problem } = restoreEmpDocs(body, null);
         if (problem) return res.status(400).json({ error: problem });
@@ -847,6 +848,13 @@ export function crudRouter(table) {
         if (cur.rows.length && cur.rows[0].doc && cur.rows[0].doc.empId === req.user.empId) {
           return res.status(403).json({ error: "You can't decide on your own request — HR & Admin will review it." });
         }
+      }
+      // Only HR & Admin switch PAYE / NSSF deductions on or off for a staff member.
+      if (table === "employees" && ("payeOff" in patch || "nssfOff" in patch) && !isHrAdmin(req)) {
+        const cur = await query(`SELECT doc FROM employees WHERE id = $1`, [req.params.id]);
+        const d = (cur.rows[0] && cur.rows[0].doc) || {};
+        const changed = ["payeOff", "nssfOff"].some((k) => k in patch && !!patch[k] !== !!d[k]);
+        if (changed) return res.status(403).json({ error: "Only HR & Admin can switch PAYE or NSSF deductions on or off." });
       }
       // Nobody can terminate their own employment record.
       if (table === "employees" && patch.status === "Terminated" && req.params.id === req.user.empId) {

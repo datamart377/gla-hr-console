@@ -1091,11 +1091,16 @@ export function derivePAYE(gross, employerType) {
 export const deriveNssfEmployee = (g) => Math.round((Number(g) || 0) * ((data.settings?.payroll?.nssfEmp ?? 5) / 100));
 export const deriveNssfEmployer = (g) => Math.round((Number(g) || 0) * ((data.settings?.payroll?.nssfEr ?? 10) / 100));
 
+// HR & Admin can switch PAYE and/or NSSF off for an individual staff member
+// (Employees → edit). Off means nothing is deducted for it on payroll; NSSF off
+// also stops the employer's 10% contribution.
+export const payeApplies = (emp) => !(emp && emp.payeOff === true);
+export const nssfApplies = (emp) => !(emp && emp.nssfOff === true);
 export function derivePayslip(emp) {
   const gross = Number(emp.grossSalary) || 0;
-  const paye = derivePAYE(gross, emp.employerType);
-  const nssfEmp = deriveNssfEmployee(gross);
-  const nssfEr = deriveNssfEmployer(gross);
+  const paye = payeApplies(emp) ? derivePAYE(gross, emp.employerType) : 0;
+  const nssfEmp = nssfApplies(emp) ? deriveNssfEmployee(gross) : 0;
+  const nssfEr = nssfApplies(emp) ? deriveNssfEmployer(gross) : 0;
   const advance = Number(emp.advanceDeductions) || 0;
   // Net = gross − NSSF (5%) − PAYE − salary advance / other deductions (ledger convention)
   return { gross, paye, nssfEmp, nssfEr, advance, net: gross - paye - nssfEmp - advance, costToCompany: gross + nssfEr };

@@ -42,6 +42,7 @@ import {
   normalizePurchaseOrder, poTotals, nextPoNumber, PO_CURRENCIES, PO_VAT_MODES, poStatusLabel, poStatusTone,
   PO_PAYMENT_METHODS, PO_PAYMENT_OPTIONS, PO_MOMO_PROVIDERS, PO_CHEQUE_BANKS, poNeedsMomo, poNeedsCheque, poPaymentErrors, poPaymentText,
   normalizeQuotation, quoteTotals, isQuoteSection, nextQuoteNumber, QUOTE_STATUSES, QUOTE_UNITS, QUOTE_UNIT_LIST, QUOTE_UNIT_GROUPS, QUOTE_DEFAULT_UNIT, quoteStatusLabel, quoteStatusTone, quoteValidUntil, quoteDisplayStatus,
+  payeApplies, nssfApplies,
 } from "./data.js";
 
 /* ============================ formatting helpers =========================== */
@@ -108,6 +109,9 @@ function Pill({ tone = "muted", children }) {
     </span>
   );
 }
+// Small "Off" marker for a statutory deduction switched off on a staff record.
+const OffBadge = ({ children }) => <span style={{ fontFamily: "var(--font-sans)", fontSize: 10, fontWeight: 700, color: "var(--warning)", background: "var(--warning-dim)", borderRadius: 6, padding: "1px 6px", whiteSpace: "nowrap" }}>{children}</span>;
+const OffTag = ({ title }) => <span title={title} style={{ fontFamily: "var(--font-sans)", fontSize: 10.5, fontWeight: 700, letterSpacing: ".04em", textTransform: "uppercase", color: "var(--warning)", background: "var(--warning-dim)", borderRadius: 6, padding: "2px 6px" }}>Off</span>;
 const Tag = ({ children }) => (
   <span style={{ display: "inline-block", padding: "2px 8px", borderRadius: 6, background: "var(--surface-2)", color: "var(--text-2)", fontSize: 11.5, fontWeight: 500, whiteSpace: "nowrap" }}>{children}</span>
 );
@@ -4076,7 +4080,12 @@ function Employees({ ctx }) {
             ] : [
               { label: "Contract", render: (e) => <Tag>{e.contractType}</Tag> },
               { label: "Status", render: (e) => <Pill tone={statusTone[e.status]}>{e.status}</Pill> },
-              ...(seesPay(ctx) ? [{ label: "Gross (UGX)", num: true, render: (e) => fmtN(e.grossSalary) }] : []),
+              ...(seesPay(ctx) ? [{ label: "Gross (UGX)", num: true, render: (e) => (
+                <div>{fmtN(e.grossSalary)}{(!payeApplies(e) || !nssfApplies(e)) && (
+                  <div style={{ display: "flex", gap: 4, justifyContent: "flex-end", marginTop: 3 }} title="Statutory deductions switched off on this record">
+                    {!payeApplies(e) && <OffBadge>No PAYE</OffBadge>}{!nssfApplies(e) && <OffBadge>No NSSF</OffBadge>}
+                  </div>)}</div>
+              ) }] : []),
             ]),
             { label: "", render: (e) => (
               <div style={{ display: "flex", gap: 6, justifyContent: "flex-end" }}>
@@ -4257,7 +4266,7 @@ function EmployeeProfile({ ctx, id }) {
       {isExited(e) && <div style={{ marginBottom: 16 }}><ExitBanner ctx={ctx} e={e} /></div>}
       <KVSection title="Employment" pairs={[["Staff ID", e.id], ["Contract", e.contractType], ["Date joined", fmtDate(e.employmentDate)], ["Department", e.department], ["Status", e.status]]} />
       <KVSection title="Personal" pairs={[["Gender", e.gender], ["Date of birth", fmtDate(e.dob)], ["National ID (NIN)", e.nationalId], ["Primary phone", e.phone], ...(e.phone2 ? [["Secondary phone", e.phone2]] : []), ["Email", e.email], ["Address", e.address]]} />
-      <KVSection title="Statutory & payroll" pairs={[["Gross salary", ugx(ps.gross)], ["PAYE (monthly)", ugx(ps.paye)], ["NSSF employee (5%)", ugx(ps.nssfEmp)], ["NSSF employer (10%)", ugx(ps.nssfEr)], ["Net pay", ugx(ps.net)], ["TIN", e.tin], ["NSSF no.", e.nssfNumber], ["Bank", `${e.bankName} · ${e.bankAccount}`]]} />
+      <KVSection title="Statutory & payroll" pairs={[["Gross salary", ugx(ps.gross)], ["PAYE (monthly)", payeApplies(e) ? ugx(ps.paye) : "Off — not deducted"], ["NSSF employee (5%)", nssfApplies(e) ? ugx(ps.nssfEmp) : "Off — not deducted"], ["NSSF employer (10%)", nssfApplies(e) ? ugx(ps.nssfEr) : "Off — not applicable"], ["Net pay", ugx(ps.net)], ["TIN", e.tin], ["NSSF no.", e.nssfNumber], ["Bank", `${e.bankName} · ${e.bankAccount}`]]} />
       <KVSection title="Leave balances" pairs={[["Annual", `${annual.remaining} of ${annual.entitlement} days left`], ["Sick", `${e.sickUsed || 0} of ${LEAVE_TYPES.Sick.entitlement} days used`]]} />
       <KVSection title="Emergency contact" pairs={[["Name", e.emergencyName], ["Relationship", e.emergencyRelation], ["Phone", e.emergencyPhone]]} />
       <KVSection title="Next of kin" pairs={[["Name", e.nextOfKinName], ["Details", e.nextOfKinDetails]]} />
@@ -4499,6 +4508,12 @@ function EmployeeForm({ ctx, id }) {
         <Field label="Status" hint={f.status === "Terminated" ? "Use Reinstate on the Former staff tab to bring them back" : "To end employment, use Terminate on the register"}><Select value={f.status} onChange={set("status")} disabled={f.status === "Terminated"} options={f.status === "Terminated" ? EMP_STATUSES : EMP_STATUSES.filter((x) => x !== "Terminated")} /></Field>
         <Field label="Date joined"><Input type="date" value={f.employmentDate} onChange={set("employmentDate")} /></Field>
         <Field label="Gross monthly salary (UGX)" hint="PAYE & NSSF are computed automatically"><Input type="number" value={f.grossSalary} onChange={set("grossSalary")} /></Field>
+        <Field label="PAYE deduction" hint={isHrOrAdmin(ctx) ? (f.payeOff ? "Off — no PAYE is deducted for this person on payroll" : "On — PAYE is deducted on payroll") : "Set by HR & Admin"}>
+          <Select value={f.payeOff ? "off" : "on"} disabled={!isHrOrAdmin(ctx)} onChange={(e) => setF((s) => ({ ...s, payeOff: e.target.value === "off" }))} options={[{ value: "on", label: "On — deduct PAYE" }, { value: "off", label: "Off — no PAYE deduction" }]} />
+        </Field>
+        <Field label="NSSF deduction" hint={isHrOrAdmin(ctx) ? (f.nssfOff ? "Off — no NSSF 5% deducted and no employer 10% on payroll" : "On — NSSF 5% deducted, employer adds 10%") : "Set by HR & Admin"}>
+          <Select value={f.nssfOff ? "off" : "on"} disabled={!isHrOrAdmin(ctx)} onChange={(e) => setF((s) => ({ ...s, nssfOff: e.target.value === "off" }))} options={[{ value: "on", label: "On — deduct NSSF" }, { value: "off", label: "Off — no NSSF deduction" }]} />
+        </Field>
         <Field label="Employer type (PAYE basis)" hint="Primary → progressive URA bands. Secondary → flat 40% (Global Link is not this person's main employer)."><Select value={f.employerType || "primary"} onChange={set("employerType")} options={[{ value: "primary", label: "Primary employer — progressive PAYE" }, { value: "secondary", label: "Secondary employer — 40% flat" }]} /></Field>
         {/* Requisition first approval is done by Finance Officers (any of them), so
             the old "Field supervisor" flag and supervisor pools are no longer set here. */}
@@ -5758,8 +5773,8 @@ function LedgerLive({ ctx, prevMonthLabel }) {
                     <td style={{ ...cell, fontFamily: "var(--font-mono)", fontSize: 12 }}>{dash(e.nationalId)}</td>
                     <td style={{ ...cell, fontFamily: "var(--font-mono)", fontSize: 12 }}>{dash(e.nssfNumber)}</td>
                     <td style={cellR}>{fmtN(p.gross)}</td>
-                    <td style={cellR}>{fmtN(p.nssfEmp)}</td>
-                    <td style={cellR}>{fmtN(p.paye)}</td>
+                    <td style={cellR}>{nssfApplies(e) ? fmtN(p.nssfEmp) : <OffTag title="NSSF switched off for this staff member (Employees)" />}</td>
+                    <td style={cellR}>{payeApplies(e) ? fmtN(p.paye) : <OffTag title="PAYE switched off for this staff member (Employees)" />}</td>
                     <td style={{ ...cellR, color: p.advance ? "var(--danger)" : "var(--muted)", verticalAlign: "top" }}>
                       {p.advance ? fmtN(p.advance) : "—"}
                       {(e._advanceRepay || 0) > 0 && (
@@ -8576,15 +8591,15 @@ function PayslipModal({ ctx, id }) {
       </div>
       <div style={{ border: "1px solid var(--border)", borderRadius: 10, overflow: "hidden" }}>
         <Row label="Basic gross salary" amount={ugx(p.gross)} />
-        <Row label="PAYE (URA)" amount={"− " + ugx(p.paye)} deduct />
-        <Row label="NSSF employee (5%)" amount={"− " + ugx(p.nssfEmp)} deduct />
+        <Row label={payeApplies(e) ? "PAYE (URA)" : "PAYE (URA) — not deducted"} amount={"− " + ugx(p.paye)} deduct />
+        <Row label={nssfApplies(e) ? "NSSF employee (5%)" : "NSSF employee — not deducted"} amount={"− " + ugx(p.nssfEmp)} deduct />
         {(e._advanceRepay || 0) > 0 && <Row label="Salary advance repayment" amount={"− " + ugx(e._advanceRepay)} deduct />}
         {(p.advance - (e._advanceRepay || 0)) > 0 && <Row label="Other deductions" amount={"− " + ugx(p.advance - (e._advanceRepay || 0))} deduct />}
         <Row label="Net pay" amount={ugx(p.net)} total />
       </div>
       <div style={{ marginTop: 14, border: "1px solid var(--border)", borderRadius: 10, overflow: "hidden" }}>
         <div style={{ padding: "10px 16px", background: "var(--surface)", fontWeight: 600, fontSize: 13, color: "var(--text)" }}>Employer contributions</div>
-        <Row label="NSSF employer (10%)" amount={ugx(p.nssfEr)} />
+        <Row label={nssfApplies(e) ? "NSSF employer (10%)" : "NSSF employer — not applicable"} amount={ugx(p.nssfEr)} />
         <Row label="Total cost to company" amount={ugx(p.costToCompany)} />
       </div>
       <dl style={{ display: "grid", gridTemplateColumns: "120px 1fr", gap: "6px 14px", marginTop: 16, fontSize: 12 }}>
