@@ -13,6 +13,7 @@ import {
   Settings as SettingsIcon, Megaphone, Building, ShieldCheck as ShieldCheckIcon, Bell,
   Lock, Unlock,
   Home,
+  HandCoins,
 } from "lucide-react";
 import { downloadReportPdf, downloadDocumentPdf, downloadRequisitionVoucherPdf, downloadPurchaseOrderPdf, downloadQuotationPdf, downloadCreditNotePdf, downloadServiceCertificatePdf, downloadRentReceiptPdf, downloadTenantStatementPdf, downloadRentRollPdf } from "./reportLazy.js";
 import { COMPANY, SIGNATORIES, PAYROLL_SIGNATORIES, ALL_SIGNATORIES, setReportCompany, setReportSignatories, setReportStaffContacts, signatureFor, isSigImage, samePerson, sigContactLines, quoteSignatures } from "./reportConstants.js";
@@ -345,12 +346,15 @@ const NAV = [
   { id: "attendance", label: "Attendance", Icon: Clock, section: "People" },
   { id: "leave", label: "Leave", Icon: CalendarDays, section: "People" },
   { id: "appraisals", label: "Appraisals", Icon: Star, section: "People" },
+  // Finance runs in the order money goes out: staff pay, staff fund requests,
+  // then the external payees (both paid from Payroll's schedule tabs). Money
+  // coming in — clients, quotations and credit notes — sits under Sales.
   { id: "payroll", label: "Payroll", Icon: Wallet, section: "Finance" },
   { id: "advances", label: "Salary Advances", Icon: Banknote, section: "Finance" },
-  { id: "suppliers", label: "Suppliers", Icon: Building2, section: "Finance" },
-  { id: "opcosts", label: "Operating Costs", Icon: Coins, section: "Finance" },
   { id: "requisitions", label: "Requisitions", Icon: Receipt, section: "Finance" },
-  { id: "quotations", label: "Clients", Icon: Handshake, section: "Finance" },
+  { id: "suppliers", label: "Suppliers", Icon: Building2, section: "Finance" },
+  { id: "opcosts", label: "Operating Costs", Icon: HandCoins, section: "Finance" },
+  { id: "quotations", label: "Clients", Icon: Handshake, section: "Sales" },
   { id: "stock", label: "Stock", Icon: Boxes, section: "Operations" },
   { id: "reports", label: "Reports", Icon: BarChart3, section: "Operations" },
   { id: "tenancy", label: "Tenancy", Icon: Home, section: "Personal" },
@@ -5203,7 +5207,7 @@ function Payroll({ ctx }) {
       accent: "#2f6f9f", tint: "#e8f1f8", badge: "#2f6f9f" },
     { id: "suppliers", label: "Supplier Schedule Payments", sub: "Procurement payment schedule (WHT & VAT)", Icon: Landmark,
       accent: "#b8860b", tint: "#fbf3da", badge: "#c8951a" },
-    ...(can(ctx, "opcosts") ? [{ id: "opcosts", label: "Operating Costs Schedule Payments", sub: "Day-to-day running costs — no tax", Icon: Coins,
+    ...(can(ctx, "opcosts") ? [{ id: "opcosts", label: "Operating Costs Schedule Payments", sub: "Day-to-day running costs — no tax", Icon: HandCoins,
       accent: "#2f7d5b", tint: "#e6f4ec", badge: "#2f7d5b" }] : []),
   ];
   return (
@@ -6760,12 +6764,12 @@ function OperatingCosts({ ctx }) {
   return (
     <>
       <div style={{ display: "grid", gap: 16, gridTemplateColumns: "repeat(auto-fit, minmax(190px, 1fr))", marginBottom: 16 }}>
-        <StatCard Icon={Coins} label="Beneficiaries" value={all.length} meta={`${all.filter((s) => s.status !== "Inactive").length} active`} tone="brand" />
+        <StatCard Icon={HandCoins} label="Beneficiaries" value={all.length} meta={`${all.filter((s) => s.status !== "Inactive").length} active`} tone="brand" />
         <StatCard Icon={ClipboardCheck} label="On current schedule" value={onSchedule.size} meta="lines in the draft" tone="accent" />
         <StatCard Icon={Landmark} label="With bank details" value={all.filter((s) => s.bankAccount).length} meta="ready for EFT" tone="success" />
         <StatCard Icon={Wallet} label={`Paid in ${yr}`} value={ugxShort(paidThisYear)} meta={`${runs.filter((r) => String(r.scheduleDate || "").startsWith(yr)).length} processed schedule(s) · no tax`} tone="warning" />
       </div>
-      <Banner Icon={Coins}>Operating Costs beneficiaries receive funds to run the company's daily operations — they are not paid for goods or services, so <b>no tax is applied</b>. Schedule their payments under <b>Payroll → Operating Costs Schedule Payments</b>.</Banner>
+      <Banner Icon={HandCoins}>Operating Costs beneficiaries receive funds to run the company's daily operations — they are not paid for goods or services, so <b>no tax is applied</b>. Schedule their payments under <b>Payroll → Operating Costs Schedule Payments</b>.</Banner>
       <Toolbar>
         <SearchBox value={q} onChange={setQ} placeholder="Search name, purpose, contact, bank…" />
         <Select value={cat} onChange={(e) => setCat(e.target.value)} options={[{ value: "", label: "All purposes" }, ...OPCOST_CATEGORIES.map((c) => ({ value: c, label: c }))]} style={{ width: "auto" }} />
