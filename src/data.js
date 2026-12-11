@@ -703,6 +703,11 @@ data.clients = [
   normalizeClient({ id: "CLI-002", name: "TotalEnergies Marketing Uganda", category: "Oil & Gas / Fuel Stations", contactPerson: "Procurement", phone: "+256 414 000 000", address: "Kampala, Uganda", sites: ["TotalEnergies Ntinda"], status: "Active" }),
 ];
 
+// Operating Costs (demo mode starts empty).
+data.opcostBeneficiaries = [];
+data.opcostSchedule = [];
+data.opcostRuns = [];
+
 data.creditNotes = [
   normalizeCreditNote({ id: "CN-0001", cnNo: "CN-001-26", clientId: "CLI-002", client: "TotalEnergies Marketing Uganda", buyerTin: "1000024845", date: "2026-03-02", currency: "UGX", status: "issued",
     lines: [{ invoiceDate: "2025-07-29", fdn: "1252628500771", glaRef: "INV000301", remarks: "Over invoiced above the approved engineer's invoice value", invoicedAmount: 32119600, approvedValue: 31523700 }],
@@ -769,7 +774,7 @@ export const PERMISSION_MODULES = [
   ["dashboard", "Dashboard"], ["employees", "Employees"], ["leave", "Leave"],
   ["attendance", "Attendance"], ["payroll", "Payroll"], ["advances", "Salary Advances"],
   ["suppliers", "Suppliers"], ["stock", "Stock"], ["appraisals", "Appraisals"], ["reports", "Reports"], ["attendanceReports", "Attendance reports only (Attendance, Daily Register, Clock-in Map)"], ["settings", "Settings"],
-  ["selfservice", "My self-service (own portal)"], ["quotations", "Clients & quotations"],
+  ["selfservice", "My self-service (own portal)"], ["quotations", "Clients & quotations"], ["opcosts", "Operating Costs"],
 ];
 export const PERMISSION_ACTIONS = [
   ["editEmployees", "Add / edit employee records"],
@@ -809,7 +814,7 @@ data.settings = {
   roles: [
     { id: "admin", name: "Administrator", system: true, description: "Full access to every module and action, plus staff self-service.", modules: allMods(true), actions: allActs(true) },
     { id: "hr", name: "HR Officer", description: "Runs day-to-day HR: staff, leave, attendance, payroll, stock and settings, plus staff self-service.", modules: allMods(true), actions: allActs(true) },
-    { id: "finance", name: "Finance Officer", description: "Staff self-service plus salary advances, suppliers & purchase orders, requisition payments, stock and client quotations (approved by HR & Admin).", modules: { dashboard: true, employees: false, leave: true, attendance: true, payroll: false, advances: true, suppliers: true, stock: true, appraisals: false, reports: false, attendanceReports: true, settings: false, selfservice: true, quotations: true }, actions: { editEmployees: false, approveLeave: false, processPayroll: false, manageAdvances: true, manageStock: true, manageSettings: false, manageSuppliers: false, manageAttendance: false, deleteRecords: false } },
+    { id: "finance", name: "Finance Officer", description: "Staff self-service plus salary advances, suppliers & purchase orders, requisition payments, stock and client quotations (approved by HR & Admin).", modules: { dashboard: true, employees: false, leave: true, attendance: true, payroll: false, advances: true, suppliers: true, stock: true, appraisals: false, reports: false, attendanceReports: true, settings: false, selfservice: true, quotations: true, opcosts: false }, actions: { editEmployees: false, approveLeave: false, processPayroll: false, manageAdvances: true, manageStock: true, manageSettings: false, manageSuppliers: false, manageAttendance: false, deleteRecords: false } },
     { id: "staff", name: "Staff (self-service)", system: true, portalOnly: true, description: "Self-service portal only — clock-in, leave, payslip, advances.", modules: allMods(false), actions: allActs(false) },
   ],
   announcements: [

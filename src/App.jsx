@@ -20,7 +20,7 @@ import { downloadBankReportXlsx, downloadScheduleXlsx } from "./bankXlsxLazy.js"
 import { GLA_LOGOTYPE, GLA_MARK, GLA_MARK_BG } from "./header.js";
 import {
   employeesApi, leaveApi, attendanceApi, appraisalsApi,
-  stockItemsApi, stockMovementsApi, stockClosingsApi, ledgerColumnsApi, payrollRunsApi, suppliersApi, supplierScheduleApi, supplierRunsApi, advancesApi, settingsApi, bankApprovalsApi, requisitionsApi, purchaseOrdersApi, quotationsApi, clientsApi, creditNotesApi,
+  stockItemsApi, stockMovementsApi, stockClosingsApi, ledgerColumnsApi, payrollRunsApi, suppliersApi, supplierScheduleApi, supplierRunsApi, opcostBeneficiariesApi, opcostScheduleApi, opcostRunsApi, advancesApi, settingsApi, bankApprovalsApi, requisitionsApi, purchaseOrdersApi, quotationsApi, clientsApi, creditNotesApi,
   authApi, notifyApi, accountsApi, securityApi, isLive,
   tenancyMetaApi, tenancyPropertiesApi, tenancyTenantsApi, tenancyLeasesApi, tenancyPaymentsApi, tenancyChargesApi, tenancyMaintenanceApi,
 } from "./api/client.js";
@@ -348,6 +348,7 @@ const NAV = [
   { id: "payroll", label: "Payroll", Icon: Wallet, section: "Finance" },
   { id: "advances", label: "Salary Advances", Icon: Banknote, section: "Finance" },
   { id: "suppliers", label: "Suppliers", Icon: Building2, section: "Finance" },
+  { id: "opcosts", label: "Operating Costs", Icon: Coins, section: "Finance" },
   { id: "requisitions", label: "Requisitions", Icon: Receipt, section: "Finance" },
   { id: "quotations", label: "Clients", Icon: Handshake, section: "Finance" },
   { id: "stock", label: "Stock", Icon: Boxes, section: "Operations" },
@@ -398,6 +399,7 @@ const VIEW_META = {
   payroll: ["Payroll", "Monthly PAYE & NSSF computation (URA rates)"],
   advances: ["Salary Advances", "Staff advance requests, approvals and repayment plans"],
   suppliers: ["Suppliers Register", "Vendor master — bank details, TIN, contacts and tax defaults"],
+  opcosts: ["Operating Costs", "Beneficiaries who receive funds for day-to-day running costs — no tax applied"],
   requisitions: ["Requisitions", "Fund requests — Finance, then HR & Admin approval, then Finance payment"],
   stock: ["Stock Management", "Stock in / out with automatic month-end balancing"],
   appraisals: ["Performance Appraisals", "Competency reviews and ratings"],
@@ -410,7 +412,7 @@ const VIEW_META = {
 };
 
 export default function App() {
-  const [store, setStore] = useState({ employees: [], leave: [], attendance: [], appraisals: [], stockItems: [], stockMovements: [], stockClosings: [], ledgerColumns: [], payrollRuns: [], suppliers: [], supplierSchedule: [], supplierRuns: [], advances: [], bankApprovals: [], requisitions: [], purchaseOrders: [], quotations: [], clients: [], creditNotes: [], settings: null });
+  const [store, setStore] = useState({ employees: [], leave: [], attendance: [], appraisals: [], stockItems: [], stockMovements: [], stockClosings: [], ledgerColumns: [], payrollRuns: [], suppliers: [], supplierSchedule: [], supplierRuns: [], advances: [], bankApprovals: [], requisitions: [], purchaseOrders: [], quotations: [], clients: [], creditNotes: [], opcostBeneficiaries: [], opcostSchedule: [], opcostRuns: [], settings: null });
   const [loading, setLoading] = useState(true);
   const [modal, setModal] = useState(null);
   const [auth, setAuth] = useState(null); // { empId, role }
@@ -419,15 +421,15 @@ export default function App() {
   const lastPwRef = useRef(""); // the password just typed at sign-in (memory only) — spares re-typing it on the change screen
 
   const reload = async () => {
-    const [employees, leave, attendance, appraisals, stockItems, stockMovements, stockClosings, ledgerColumns, payrollRuns, suppliers, supplierSchedule, supplierRuns, advances, bankApprovals, requisitions, purchaseOrders, settings, quotations, clients, creditNotes] = await Promise.all([
+    const [employees, leave, attendance, appraisals, stockItems, stockMovements, stockClosings, ledgerColumns, payrollRuns, suppliers, supplierSchedule, supplierRuns, advances, bankApprovals, requisitions, purchaseOrders, settings, quotations, clients, creditNotes, opcostBeneficiaries, opcostSchedule, opcostRuns] = await Promise.all([
       employeesApi.list(), leaveApi.list(), attendanceApi.list(), appraisalsApi.list(),
-      stockItemsApi.list(), stockMovementsApi.list(), stockClosingsApi.list(), ledgerColumnsApi.list(), payrollRunsApi.list(), suppliersApi.list(), supplierScheduleApi.list(), supplierRunsApi.list(), advancesApi.list(), bankApprovalsApi.list(), requisitionsApi.list().catch(() => []), purchaseOrdersApi.list().catch(() => []), settingsApi.get(), quotationsApi.list().catch(() => []), clientsApi.list().catch(() => []), creditNotesApi.list().catch(() => []),
+      stockItemsApi.list(), stockMovementsApi.list(), stockClosingsApi.list(), ledgerColumnsApi.list(), payrollRunsApi.list(), suppliersApi.list(), supplierScheduleApi.list(), supplierRunsApi.list(), advancesApi.list(), bankApprovalsApi.list(), requisitionsApi.list().catch(() => []), purchaseOrdersApi.list().catch(() => []), settingsApi.get(), quotationsApi.list().catch(() => []), clientsApi.list().catch(() => []), creditNotesApi.list().catch(() => []), opcostBeneficiariesApi.list().catch(() => []), opcostScheduleApi.list().catch(() => []), opcostRunsApi.list().catch(() => [])
     ]);
     if (settings && settings.company) setReportCompany(settings.company); // keep report letterhead in sync
     if (settings && settings.signatories) setReportSignatories(settings.signatories); // dynamic approved signatories
     setReportStaffContacts(employees); // signatories on staff print their employee-record phones & email
     setGeofences(settings && settings.geofences); // use the sites saved in Settings (falls back to defaults)
-    setStore({ employees, leave, attendance, appraisals, stockItems, stockMovements, stockClosings, ledgerColumns, payrollRuns, suppliers, supplierSchedule, supplierRuns, advances, bankApprovals, requisitions, purchaseOrders, quotations, clients, creditNotes, settings });
+    setStore({ employees, leave, attendance, appraisals, stockItems, stockMovements, stockClosings, ledgerColumns, payrollRuns, suppliers, supplierSchedule, supplierRuns, advances, bankApprovals, requisitions, purchaseOrders, quotations, clients, creditNotes, opcostBeneficiaries, opcostSchedule, opcostRuns, settings });
   };
   useEffect(() => {
     (async () => {
@@ -610,7 +612,7 @@ function AdminConsole({ ctx }) {
   const isMobile = useIsMobile();
   const [menuOpen, setMenuOpen] = useState(false);
   const go = (v) => { setView(v); setMenuOpen(false); };
-  const ViewComp = { dashboard: Dashboard, employees: Employees, approvals: ProfileApprovals, leave: Leave, attendance: Attendance, payroll: Payroll, advances: Advances, suppliers: Suppliers, requisitions: Requisitions, quotations: ClientsPage, stock: Stock, appraisals: Appraisals, reports: Reports, sessions: SessionsView, security: SecurityView, tenancy: TenancyPage, settings: SettingsView,
+  const ViewComp = { dashboard: Dashboard, employees: Employees, approvals: ProfileApprovals, leave: Leave, attendance: Attendance, payroll: Payroll, advances: Advances, suppliers: Suppliers, opcosts: OperatingCosts, requisitions: Requisitions, quotations: ClientsPage, stock: Stock, appraisals: Appraisals, reports: Reports, sessions: SessionsView, security: SecurityView, tenancy: TenancyPage, settings: SettingsView,
     myportal: ConsoleMyPortal, myprofile: MyProfileEdit, clockin: MyClockIn, myleave: MyLeave, mypayslip: MyPayslip, myadvance: MyAdvance, myfile: ConsoleMyFile }[view];
   // Defence in depth: even if a view is reached directly (not via the sidebar),
   // enforce the same role gate the navigation uses.
@@ -5201,10 +5203,12 @@ function Payroll({ ctx }) {
       accent: "#2f6f9f", tint: "#e8f1f8", badge: "#2f6f9f" },
     { id: "suppliers", label: "Supplier Schedule Payments", sub: "Procurement payment schedule (WHT & VAT)", Icon: Landmark,
       accent: "#b8860b", tint: "#fbf3da", badge: "#c8951a" },
+    ...(can(ctx, "opcosts") ? [{ id: "opcosts", label: "Operating Costs Schedule Payments", sub: "Day-to-day running costs — no tax", Icon: Coins,
+      accent: "#2f7d5b", tint: "#e6f4ec", badge: "#2f7d5b" }] : []),
   ];
   return (
     <>
-      <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 12, marginBottom: 18, maxWidth: 720 }} className="rep-cols">
+      <div style={{ display: "grid", gridTemplateColumns: `repeat(${modes.length}, minmax(0, 1fr))`, gap: 12, marginBottom: 18, maxWidth: modes.length > 2 ? 1120 : 720 }} className="rep-cols">
         {modes.map((m) => {
           const active = tab === m.id;
           return (
@@ -5234,7 +5238,7 @@ function Payroll({ ctx }) {
           );
         })}
       </div>
-      {tab === "salaries" ? <StaffSalaries ctx={ctx} /> : <SupplierSchedule ctx={ctx} />}
+      {tab === "salaries" ? <StaffSalaries ctx={ctx} /> : tab === "opcosts" ? <SupplierSchedule ctx={ctx} kind="opcost" key="opcost" /> : <SupplierSchedule ctx={ctx} key="supplier" />}
     </>
   );
 }
@@ -5883,16 +5887,40 @@ function AddColumnForm({ ctx }) {
   );
 }
 
-function SupplierSchedule({ ctx }) {
+// Payment schedules share one engine: supplier payments (6% WHT / 18% VAT) and
+// Operating Costs (funds for day-to-day running costs — no tax applied).
+const SCHED_KINDS = {
+  supplier: {
+    id: "supplier", tax: true, list: "suppliers", lines: "supplierSchedule", runs: "supplierRuns",
+    api: suppliersApi, linesApi: supplierScheduleApi, runsApi: supplierRunsApi,
+    one: "supplier", many: "suppliers", One: "Supplier", Many: "Suppliers", registerName: "Suppliers register",
+    title: "Suppliers Payment Schedule", bankTitle: "Supplier Bank Payment Schedule Report", eyebrow: "Procurement",
+    file: "Supplier", csvFile: "supplier", runPrefix: "SPR", bankPrefix: "sup", amount: "Sub Total", amountHint: "Invoice amount before tax",
+    adviceTitle: "Supplier Payment Advice", amountLine: "Invoice sub-total", idPrefix: "SUP",
+    canManage: (ctx) => canDo(ctx, "manageSuppliers"),
+  },
+  opcost: {
+    id: "opcost", tax: false, list: "opcostBeneficiaries", lines: "opcostSchedule", runs: "opcostRuns",
+    api: opcostBeneficiariesApi, linesApi: opcostScheduleApi, runsApi: opcostRunsApi,
+    one: "beneficiary", many: "beneficiaries", One: "Beneficiary", Many: "Beneficiaries", registerName: "Operating Costs register",
+    title: "Operating Costs Payment Schedule", bankTitle: "Operating Costs Bank Payment Schedule Report", eyebrow: "Operating Costs",
+    file: "Operating-Costs", csvFile: "operating-costs", runPrefix: "OPR", bankPrefix: "opc", amount: "Amount", amountHint: "Funds for running costs — no tax applied",
+    adviceTitle: "Operating Costs Payment Advice", amountLine: "Amount disbursed", idPrefix: "OPC",
+    canManage: (ctx) => isHrOrAdmin(ctx) && can(ctx, "opcosts"),
+  },
+};
+
+function SupplierSchedule({ ctx, kind }) {
+  const K = SCHED_KINDS[kind || "supplier"];
   const { store, reload, currentEmp } = ctx;
-  const runs = (store.supplierRuns || []).slice().sort((a, b) => (b.scheduleDate + b.processedAt).localeCompare(a.scheduleDate + a.processedAt));
+  const runs = (store[K.runs] || []).slice().sort((a, b) => (b.scheduleDate + b.processedAt).localeCompare(a.scheduleDate + a.processedAt));
   const [date, setDate] = useState(TODAY);
   const [view, setView] = useState("draft");
   const run = runs.find((r) => r.id === view);
 
   const processSchedule = async () => {
-    const supplierIdSet = new Set((store.suppliers || []).map((s) => s.id));
-    const liveLines = (store.supplierSchedule || []).filter((l) => supplierIdSet.has(l.supplierId));
+    const supplierIdSet = new Set((store[K.list] || []).map((s) => s.id));
+    const liveLines = (store[K.lines] || []).filter((l) => supplierIdSet.has(l.supplierId));
     // One line per supplier: merge any duplicate lines (sum sub-totals) so a supplier
     // is never paid twice in a single processed run.
     const bySupplier = new Map();
@@ -5902,23 +5930,23 @@ function SupplierSchedule({ ctx }) {
       else bySupplier.set(l.supplierId, { ...l, subTotal: Number(l.subTotal) || 0 });
     }
     const lines = [...bySupplier.values()];
-    if (!lines.length) { alert("Add at least one line before processing the schedule.\n\nUse “Manage suppliers” to pick a supplier from the register and enter the invoice amount."); return; }
-    const frozenIds = new Set((store.suppliers || []).filter((s) => s.status === "Frozen").map((s) => s.id));
-    const resolved = lines.map((line) => { const r = resolveScheduleLine(line, store.suppliers); return { ...r, held: frozenIds.has(r.supplierId) }; });
+    if (!lines.length) { alert(`Add at least one line before processing the schedule.\n\nUse “Manage ${K.many}” to pick a ${K.one} from the register and enter the ${K.tax ? "invoice amount" : "amount"}.`); return; }
+    const frozenIds = new Set((store[K.list] || []).filter((s) => s.status === "Frozen").map((s) => s.id));
+    const resolved = lines.map((line) => { const r = resolveScheduleLine(line, store[K.list]); return { ...r, held: frozenIds.has(r.supplierId) }; });
     const held = resolved.filter((r) => r.held);
     const payableLines = resolved.filter((r) => !r.held);
-    if (!payableLines.length) { alert("Every line on this schedule is a frozen supplier (payment held), so there is nothing to pay.\n\nReactivate a supplier in the register, or add a payable line, before processing."); return; }
-    if (held.length && !window.confirm(`${held.length} line(s) are for frozen suppliers and will be HELD — excluded from this run and not paid:\n\n${held.map((r) => `• ${r.name}`).join("\n")}\n\nProcess the remaining ${payableLines.length} payable line(s)?`)) return;
+    if (!payableLines.length) { alert(`Every line on this schedule is a frozen ${K.one} (payment held), so there is nothing to pay.\n\nReactivate a ${K.one} in the register, or add a payable line, before processing.`); return; }
+    if (held.length && !window.confirm(`${held.length} line(s) are for frozen ${K.many} and will be HELD — excluded from this run and not paid:\n\n${held.map((r) => `• ${r.name}`).join("\n")}\n\nProcess the remaining ${payableLines.length} payable line(s)?`)) return;
     const rows = payableLines.map((r, i) => ({ no: i + 1, supplierId: r.supplierId, name: r.name, tin: r.tin, email: r.email, bankAccount: r.bankAccount, bankName: r.bankName, bankBranch: r.bankBranch, subTotal: r.subTotal, applyWht: r.applyWht, applyVat: r.applyVat, wht: r.wht, vat: r.vat, net: r.net }));
     const totals = rows.reduce((a, r) => ({ subTotal: a.subTotal + r.subTotal, wht: a.wht + r.wht, vat: a.vat + r.vat, net: a.net + r.net }), { subTotal: 0, wht: 0, vat: 0, net: 0 });
     const who = currentEmp ? `${currentEmp.firstName} ${currentEmp.lastName} (HR)` : "HR";
-    const id = `SPR-${Date.now().toString(36).toUpperCase().slice(-6)}`;
-    // Payment effected: generate a payment advice per supplier and "email" it to those with an address on file.
+    const id = `${K.runPrefix}-${Date.now().toString(36).toUpperCase().slice(-6)}`;
+    // Payment effected: generate a payment advice per payee and "email" it to those with an address on file.
     const emailed = rows.filter((r) => r.email).length;
-    await supplierRunsApi.create({ id, scheduleDate: date, processedBy: who, processedAt: TODAY, rows, totals, emailedAt: TODAY, emailedCount: emailed });
+    await K.runsApi.create({ id, kind: K.id, scheduleDate: date, processedBy: who, processedAt: TODAY, rows, totals, emailedAt: TODAY, emailedCount: emailed });
     await reload();
     setView(id);
-    alert(`Payment effected — ${rows.length} suppliers, net ${ugx(totals.net)}.\n\nA payment advice has been generated for each supplier and emailed to ${emailed} supplier${emailed === 1 ? "" : "s"} with an email on file.\nThe run is saved to history as a locked record.`);
+    alert(`Payment effected — ${rows.length} ${K.many}, net ${ugx(totals.net)}.\n\nA payment advice has been generated for each ${K.one} and emailed to ${emailed} ${emailed === 1 ? K.one : K.many} with an email on file.\nThe run is saved to history as a locked record.`);
   };
 
   return (
@@ -5934,58 +5962,59 @@ function SupplierSchedule({ ctx }) {
         <div style={{ flex: 1 }} />
         {!run && <Btn variant="primary" onClick={processSchedule}><ClipboardCheck size={15} />Process schedule</Btn>}
       </div>
-      {run ? <SupplierSnapshot run={run} ctx={ctx} /> : <SupplierDraft ctx={ctx} date={date} setDate={setDate} />}
+      {run ? <SupplierSnapshot run={run} ctx={ctx} kind={K.id} /> : <SupplierDraft ctx={ctx} date={date} setDate={setDate} kind={K.id} />}
     </>
   );
 }
 
-function SupplierSnapshot({ run, ctx }) {
+function SupplierSnapshot({ run, ctx, kind }) {
+  const K = SCHED_KINDS[kind || "supplier"];
   const rows = run.rows || [];
   const t = run.totals || { subTotal: 0, wht: 0, vat: 0, net: 0 };
   const [cheque, setCheque] = useState(run.chequeNo || "");
   useEffect(() => { setCheque(run.chequeNo || ""); }, [run.id]);
-  const saveCheque = async () => { if (cheque !== (run.chequeNo || "") && ctx) { await supplierRunsApi.update(run.id, { chequeNo: cheque }); ctx.reload && ctx.reload(); } };
+  const saveCheque = async () => { if (cheque !== (run.chequeNo || "") && ctx) { await K.runsApi.update(run.id, { chequeNo: cheque }); ctx.reload && ctx.reload(); } };
   const exportCsv = () => {
-    const out = ['"SUPPLIERS PAYMENT SCHEDULE (PROCESSED)"', `"Schedule date:","${run.scheduleDate}"`, `"Processed by:","${run.processedBy || "HR"}","on","${run.processedAt}"`,
+    const out = [`"${K.title.toUpperCase()} (PROCESSED)"`, `"Schedule date:","${run.scheduleDate}"`, `"Processed by:","${run.processedBy || "HR"}","on","${run.processedAt}"`,
       ...(cheque ? [`"Cheque No.:","${cheque}"`] : []), ""];
-    out.push(["No", "Name", "Account Number", "Bank", "Branch", "Sub Total", "(-)6% Income With Holding", "18% VAT (incl.)", "Net Pay"].join(","));
-    rows.forEach((r) => out.push([r.no, r.name, r.bankAccount, r.bankName, r.bankBranch, r.subTotal, r.wht, r.vat, r.net].map((x) => `"${x ?? ""}"`).join(",")));
-    out.push(["", "TOTAL", "", "", "", t.subTotal, t.wht, t.vat, t.net].map((x) => `"${x}"`).join(","));
+    out.push(["No", "Name", "Account Number", "Bank", "Branch", K.amount, ...(K.tax ? ["(-)6% Income With Holding", "18% VAT (incl.)"] : []), "Net Pay"].join(","));
+    rows.forEach((r) => out.push([r.no, r.name, r.bankAccount, r.bankName, r.bankBranch, r.subTotal, ...(K.tax ? [r.wht, r.vat] : []), r.net].map((x) => `"${x ?? ""}"`).join(",")));
+    out.push(["", "TOTAL", "", "", "", t.subTotal, ...(K.tax ? [t.wht, t.vat] : []), t.net].map((x) => `"${x}"`).join(","));
     out.push(...signatoryCsvLines(PAYROLL_SIGNATORIES));
-    downloadFile(`gla-supplier-schedule-${run.scheduleDate}.csv`, out.join("\n"));
+    downloadFile(`gla-${K.csvFile}-schedule-${run.scheduleDate}.csv`, out.join("\n"));
   };
   const exportPdf = () => downloadReportPdf({
-    filename: `GLA-Supplier-Schedule-${run.scheduleDate}.pdf`,
-    eyebrow: "Procurement",
+    filename: `GLA-${K.file}-Schedule-${run.scheduleDate}.pdf`,
+    eyebrow: K.eyebrow,
     signatories: PAYROLL_SIGNATORIES,
-    title: "Suppliers Payment Schedule",
+    title: K.title,
     subtitle: `Schedule date: ${fmtDate(run.scheduleDate)} · processed`,
-    meta: [`Processed by ${run.processedBy || "HR"} · ${fmtDate(run.processedAt)}`, ...(cheque ? [`Cheque No: ${cheque}`] : []), `Sub-total: UGX ${fmtN(t.subTotal)}   6% WHT: UGX ${fmtN(t.wht)}   18% VAT: UGX ${fmtN(t.vat)}   Net payable: UGX ${fmtN(t.net)}`],
-    head: ["#", "Name", "Account Number", "Bank", "Branch", "Sub Total", "(-) 6% WHT", "18% VAT (incl.)", "Net Pay"],
-    body: rows.map((r) => [r.no, r.name, r.bankAccount || "", r.bankName || "", r.bankBranch || "", fmtN(r.subTotal), r.applyWht ? fmtN(r.wht) : "n/a", r.applyVat ? fmtN(r.vat) : "n/a", fmtN(r.net)])
-      .concat([["", "TOTAL", "", "", "", fmtN(t.subTotal), fmtN(t.wht), fmtN(t.vat), fmtN(t.net)]]),
+    meta: [`Processed by ${run.processedBy || "HR"} · ${fmtDate(run.processedAt)}`, ...(cheque ? [`Cheque No: ${cheque}`] : []), K.tax ? `Sub-total: UGX ${fmtN(t.subTotal)}   6% WHT: UGX ${fmtN(t.wht)}   18% VAT: UGX ${fmtN(t.vat)}   Net payable: UGX ${fmtN(t.net)}` : `Total payable: UGX ${fmtN(t.net)} · no tax applied`],
+    head: ["#", "Name", "Account Number", "Bank", "Branch", K.amount, ...(K.tax ? ["(-) 6% WHT", "18% VAT (incl.)"] : []), "Net Pay"],
+    body: rows.map((r) => [r.no, r.name, r.bankAccount || "", r.bankName || "", r.bankBranch || "", fmtN(r.subTotal), ...(K.tax ? [r.applyWht ? fmtN(r.wht) : "n/a", r.applyVat ? fmtN(r.vat) : "n/a"] : []), fmtN(r.net)])
+      .concat([["", "TOTAL", "", "", "", fmtN(t.subTotal), ...(K.tax ? [fmtN(t.wht), fmtN(t.vat)] : []), fmtN(t.net)]]),
     orientation: "landscape",
   });
-  const bankKey = `sup-run-${run.id}`;
+  const bankKey = `${K.bankPrefix}-run-${run.id}`;
   const bankRec = bankApprovalFor(ctx.store, bankKey);
   const bankReportPdf = (rec = bankRec) => downloadReportPdf({
-    filename: `GLA-Supplier-Bank-Report-${run.scheduleDate}.pdf`,
-    eyebrow: "Procurement",
+    filename: `GLA-${K.file}-Bank-Report-${run.scheduleDate}.pdf`,
+    eyebrow: K.eyebrow,
     signatories: bankSignatories(rec),
-    title: "Supplier Bank Payment Schedule Report",
-    subtitle: `Schedule date: ${fmtDate(run.scheduleDate)} · net payable to suppliers`,
+    title: K.bankTitle,
+    subtitle: `Schedule date: ${fmtDate(run.scheduleDate)} · net payable to ${K.many}`,
     meta: [`Processed by ${run.processedBy || "HR"} · ${fmtDate(run.processedAt)}`, `Cheque No: ${cheque || "__________________________"}`, `Total net payable: UGX ${fmtN(t.net)}`, `Status: ${bankApprovalState(rec) === "authorized" ? "AUTHORIZED FOR THE BANK" : bankApprovalState(rec) === "certified" ? "CERTIFIED — awaiting Managing Director authorization" : "DRAFT — awaiting signatures"}`],
-    head: ["#", "Supplier", "Account Number", "Bank", "Branch", "Net Pay (UGX)"],
+    head: ["#", K.One, "Account Number", "Bank", "Branch", "Net Pay (UGX)"],
     body: rows.map((r) => [r.no, r.name, r.bankAccount || "", r.bankName || "", r.bankBranch || "", fmtN(r.net)])
       .concat([["", "TOTAL NET PAYABLE", "", "", "", fmtN(t.net)]]),
   });
   const bankReportExcel = () => downloadBankReportXlsx({
-    title: "Supplier Bank Payment Schedule Report", eyebrow: "PROCUREMENT", nameHeader: "Supplier",
-    subtitle: `Schedule date: ${fmtDate(run.scheduleDate)} · net payable to suppliers`,
+    title: K.bankTitle, eyebrow: K.eyebrow.toUpperCase(), nameHeader: K.One,
+    subtitle: `Schedule date: ${fmtDate(run.scheduleDate)} · net payable to ${K.many}`,
     chequeNo: cheque || "__________________________",
     signatories: bankSignatories(bankRec),
     rows: rows.map((r) => ({ no: r.no, name: r.name, account: r.bankAccount, bank: r.bankName, branch: r.bankBranch, net: r.net })),
-    filename: `GLA-Supplier-Bank-Report-${run.scheduleDate}.xlsx`,
+    filename: `GLA-${K.file}-Bank-Report-${run.scheduleDate}.xlsx`,
   });
   const grp = (bg, color) => ({ background: bg, color, fontWeight: 700, fontSize: 11.5, letterSpacing: ".04em", textTransform: "uppercase", textAlign: "center", padding: "8px 10px", borderBottom: "1px solid var(--border-strong)", borderRight: "1px solid var(--border-strong)" });
   const sub = { fontFamily: "var(--font-mono)", fontSize: 10, letterSpacing: ".04em", textTransform: "uppercase", color: "var(--text-2)", fontWeight: 600, padding: "9px 10px", borderBottom: "1px solid var(--border)", background: "var(--surface)", whiteSpace: "nowrap" };
@@ -5998,19 +6027,19 @@ function SupplierSnapshot({ run, ctx }) {
   return (
     <>
       <div style={{ display: "grid", gap: 16, gridTemplateColumns: "repeat(auto-fit, minmax(180px, 1fr))", marginBottom: 16 }}>
-        <StatCard Icon={FileText} label="Sub-total (invoices)" value={ugxShort(t.subTotal)} meta={`${rows.length} suppliers`} tone="brand" />
-        <StatCard Icon={TrendingUp} label="6% WHT (deducted)" value={ugxShort(t.wht)} meta="income withholding" tone="warning" />
-        <StatCard Icon={Plus} label="18% VAT (net-neutral)" value={ugxShort(t.vat)} meta="collected & remitted" tone="accent" />
-        <StatCard Icon={Check} label="Net payable" value={ugxShort(t.net)} meta="to suppliers" tone="success" />
+        <StatCard Icon={FileText} label={K.tax ? "Sub-total (invoices)" : "Total amount"} value={ugxShort(t.subTotal)} meta={`${rows.length} ${K.many}`} tone="brand" />
+        {K.tax && <StatCard Icon={TrendingUp} label="6% WHT (deducted)" value={ugxShort(t.wht)} meta="income withholding" tone="warning" />}
+        {K.tax && <StatCard Icon={Plus} label="18% VAT (net-neutral)" value={ugxShort(t.vat)} meta="collected & remitted" tone="accent" />}
+        <StatCard Icon={Check} label="Net payable" value={ugxShort(t.net)} meta={K.tax ? `to ${K.many}` : "no tax applied"} tone="success" />
       </div>
-      <Banner Icon={ShieldCheck}>Processed supplier schedule for {fmtDate(run.scheduleDate)} — locked history record. Figures are a snapshot at processing and do not change if the draft is later edited.</Banner>
-      <Banner Icon={Mail} tone="success">Payment effected — a <b>payment advice</b> was generated for each supplier and emailed to {run.emailedCount != null ? run.emailedCount : rows.filter((r) => r.email).length} supplier(s) with an email on file{run.emailedAt ? ` on ${fmtDate(run.emailedAt)}` : ""}. Open <b>Advice</b> on any row to view, download or re-send it.</Banner>
+      <Banner Icon={ShieldCheck}>Processed {K.tax ? "supplier" : "Operating Costs"} schedule for {fmtDate(run.scheduleDate)} — locked history record. Figures are a snapshot at processing and do not change if the draft is later edited.</Banner>
+      <Banner Icon={Mail} tone="success">Payment effected — a <b>payment advice</b> was generated for each {K.one} and emailed to {run.emailedCount != null ? run.emailedCount : rows.filter((r) => r.email).length} {K.one}(s) with an email on file{run.emailedAt ? ` on ${fmtDate(run.emailedAt)}` : ""}. Open <b>Advice</b> on any row to view, download or re-send it.</Banner>
       <Card>
-        <CardHead title={`Suppliers Payment Schedule — ${fmtDate(run.scheduleDate)}`} right={<div style={{ display: "flex", gap: 8, flexWrap: "wrap", alignItems: "center" }}>
+        <CardHead title={`${K.title} — ${fmtDate(run.scheduleDate)}`} right={<div style={{ display: "flex", gap: 8, flexWrap: "wrap", alignItems: "center" }}>
           <Pill tone="info">Processed</Pill>
           <Input value={cheque} onChange={(e) => setCheque(e.target.value)} onBlur={saveCheque} placeholder="Cheque No." title="Cheque number for the bank report (saved on this run)" style={{ width: 118, padding: "6px 9px", fontSize: 12.5 }} />
-          <Btn size="sm" onClick={() => { const n = rows.filter((r) => r.email).length; alert(`Payment advices re-sent by email to ${n} supplier${n === 1 ? "" : "s"} with an address on file.`); }}><Mail size={14} />Email all advices</Btn>
-          <BankSignoffButton ctx={ctx} reportKey={bankKey} reportTitle="Supplier Bank Payment Schedule Report" onDownload={(rec) => bankReportPdf(rec)} />
+          <Btn size="sm" onClick={() => { const n = rows.filter((r) => r.email).length; alert(`Payment advices re-sent by email to ${n} ${n === 1 ? K.one : K.many} with an address on file.`); }}><Mail size={14} />Email all advices</Btn>
+          <BankSignoffButton ctx={ctx} reportKey={bankKey} reportTitle={K.bankTitle} onDownload={(rec) => bankReportPdf(rec)} />
           <Btn size="sm" onClick={() => bankReportPdf()}><Landmark size={14} />Bank report (PDF)</Btn>
           <Btn size="sm" onClick={bankReportExcel}><Landmark size={14} />Bank report (Excel)</Btn>
           <Btn size="sm" onClick={exportPdf}><FileText size={14} />PDF</Btn>
@@ -6023,13 +6052,13 @@ function SupplierSnapshot({ run, ctx }) {
                 <th rowSpan={2} style={grp("var(--surface)", "var(--text-2)")}>#</th>
                 <th rowSpan={2} style={{ ...grp("var(--surface)", "var(--text-2)"), textAlign: "left" }}>Bank / Name</th>
                 <th colSpan={3} style={grp("#ffe94d", "#4a3a06")}>Bank Details</th>
-                <th colSpan={3} style={grp("#ffe94d", "#4a3a06")}>Payment Details</th>
+                <th colSpan={K.tax ? 3 : 1} style={grp("#ffe94d", "#4a3a06")}>Payment Details</th>
                 <th rowSpan={2} style={grp("#b8e4c6", "#0d3d24")}>Net Pay</th>
                 <th rowSpan={2} style={grp("var(--surface)", "var(--text-2)")}>Advice</th>
               </tr>
               <tr>
                 <th style={sub}>Account Number</th><th style={sub}>Bank</th><th style={sub}>Branch</th>
-                <th style={subR}>Sub Total</th><th style={subR}>(−) 6% Withholding</th><th style={subR}>18% VAT (incl.)</th>
+                <th style={subR}>{K.amount}</th>{K.tax && <><th style={subR}>(−) 6% Withholding</th><th style={subR}>18% VAT (incl.)</th></>}
               </tr>
             </thead>
             <tbody>
@@ -6041,21 +6070,21 @@ function SupplierSnapshot({ run, ctx }) {
                   <td style={cell}>{dash(r.bankName)}</td>
                   <td style={cell}>{dash(r.bankBranch)}</td>
                   <td style={cellR}>{fmtN(r.subTotal)}</td>
-                  <td style={{ ...cellR, color: r.applyWht ? "var(--danger)" : "var(--muted)" }}>{r.applyWht ? (r.wht ? "−" + fmtN(r.wht) : "0") : "n/a"}</td>
-                  <td style={{ ...cellR, color: "var(--text-2)" }}>{r.applyVat ? (r.vat ? fmtN(r.vat) : "0") : "n/a"}</td>
+                  {K.tax && <td style={{ ...cellR, color: r.applyWht ? "var(--danger)" : "var(--muted)" }}>{r.applyWht ? (r.wht ? "−" + fmtN(r.wht) : "0") : "n/a"}</td>}
+                  {K.tax && <td style={{ ...cellR, color: "var(--text-2)" }}>{r.applyVat ? (r.vat ? fmtN(r.vat) : "0") : "n/a"}</td>}
                   <td style={{ ...cellR, fontWeight: 700, color: "var(--success)" }}>{fmtN(r.net)}</td>
                   <td style={{ ...cell, textAlign: "center" }}>
-                    <Btn size="sm" onClick={() => ctx && ctx.setModal(() => (cc) => <SupplierPaymentAdvice ctx={cc} run={run} row={r} />)} title="Payment advice"><FileText size={13} />Advice</Btn>
+                    <Btn size="sm" onClick={() => ctx && ctx.setModal(() => (cc) => <SupplierPaymentAdvice ctx={cc} run={run} row={r} kind={K.id} />)} title="Payment advice"><FileText size={13} />Advice</Btn>
                   </td>
                 </tr>
               ))}
               <tr>
                 <td style={tot}></td>
-                <td style={tot}>TOTAL · {rows.length} suppliers</td>
+                <td style={tot}>TOTAL · {rows.length} {K.many}</td>
                 <td style={tot} colSpan={3}></td>
                 <td style={totR}>{fmtN(t.subTotal)}</td>
-                <td style={totR}>{fmtN(t.wht)}</td>
-                <td style={totR}>{fmtN(t.vat)}</td>
+                {K.tax && <td style={totR}>{fmtN(t.wht)}</td>}
+                {K.tax && <td style={totR}>{fmtN(t.vat)}</td>}
                 <td style={{ ...totR, color: "#34d399", fontSize: 13.5 }}>{fmtN(t.net)}</td>
                 <td style={tot}></td>
               </tr>
@@ -6176,7 +6205,8 @@ function BankSignoffButton({ ctx, reportKey, reportTitle, onDownload }) {
 
 // Per-supplier payment advice (pay slip) — generated when a schedule is processed
 // (payment effected) and "emailed" to the supplier. Viewable, downloadable, resendable.
-function SupplierPaymentAdvice({ ctx, run, row }) {
+function SupplierPaymentAdvice({ ctx, run, row, kind }) {
+  const K = SCHED_KINDS[kind || "supplier"];
   const company = (ctx.store.settings && ctx.store.settings.company) || {};
   const kv = (label, value) => (
     <div style={{ display: "flex", justifyContent: "space-between", gap: 14, padding: "6px 0", borderBottom: "1px solid var(--border)", fontSize: 13 }}>
@@ -6189,10 +6219,10 @@ function SupplierPaymentAdvice({ ctx, run, row }) {
     </div>
   );
   const downloadPdf = () => downloadReportPdf({
-    filename: `GLA-Payment-Advice-${(row.name || "supplier").replace(/[^\w]+/g, "-")}-${run.scheduleDate}.pdf`,
+    filename: `GLA-Payment-Advice-${(row.name || K.one).replace(/[^\w]+/g, "-")}-${run.scheduleDate}.pdf`,
     eyebrow: "Remittance",
     signatories: PAYROLL_SIGNATORIES,
-    title: "Supplier Payment Advice",
+    title: K.adviceTitle,
     subtitle: `${row.name}${row.tin ? " · TIN " + row.tin : ""}`,
     meta: [
       `Payment date: ${fmtDate(run.scheduleDate)}   ·   Reference: ${run.id}`,
@@ -6201,16 +6231,16 @@ function SupplierPaymentAdvice({ ctx, run, row }) {
     ],
     head: ["Description", "Amount (UGX)"],
     body: [
-      ["Invoice sub-total", fmtN(row.subTotal)],
-      ["Less: 6% income withholding tax", row.applyWht ? "(" + fmtN(row.wht) + ")" : "n/a"],
-      ["18% VAT (incl., net-neutral)", row.applyVat ? fmtN(row.vat) : "n/a"],
+      [K.amountLine, fmtN(row.subTotal)],
+      ...(K.tax ? [["Less: 6% income withholding tax", row.applyWht ? "(" + fmtN(row.wht) + ")" : "n/a"],
+        ["18% VAT (incl., net-neutral)", row.applyVat ? fmtN(row.vat) : "n/a"]] : [["Tax", "None — operating funds"]]),
       ["NET PAID", fmtN(row.net)],
     ],
   });
   const isDraft = run.id === "DRAFT" || !run.emailedAt;
   const resend = () => alert(row.email
     ? `Payment advice ${run.emailedAt ? "re-sent" : "sent"} by email to ${row.name} at ${row.email}.`
-    : `${row.name} has no email on file. Add one in the Suppliers register to email their advice.`);
+    : `${row.name} has no email on file. Add one in the ${K.registerName} to email their advice.`);
   const printAdvice = () => {
     const w = window.open("", "_blank", "width=760,height=980");
     if (!w) { alert("Please allow pop-ups to print the payment advice."); return; }
@@ -6225,16 +6255,16 @@ function SupplierPaymentAdvice({ ctx, run, row }) {
       .amt td{font-family:'Courier New',monospace}.net{border-top:2px solid #111;font-weight:800;font-size:15px}
       .sig{margin-top:84px;display:flex;gap:40px}.sig>div{flex:1;border-top:1px solid #999;padding-top:6px;font-size:12px;text-align:center;position:relative}.sig img{position:absolute;left:50%;bottom:calc(100% - 8px);transform:translateX(-50%);height:68px}
       @media print{body{margin:14mm}}</style></head><body onload="window.print()">
-      <div class="hd"><h1>${company.name || "Global Link Associates Ltd"}</h1><div class="a">${company.address || ""}</div><div class="e">Supplier Payment Advice · Remittance</div></div>
+      <div class="hd"><h1>${company.name || "Global Link Associates Ltd"}</h1><div class="a">${company.address || ""}</div><div class="e">${K.adviceTitle} · Remittance</div></div>
       <table>
-        ${row2("Supplier", row.name)}${row2("TIN", row.tin || "—")}
+        ${row2(K.One, row.name)}${K.tax ? row2("TIN", row.tin || "—") : ""}
         ${row2("Payment date", fmtDate(run.scheduleDate))}${row2("Reference", run.id)}
         ${row2("Paid to", [row.bankName, row.bankAccount].filter(Boolean).join(" · ") || "—")}${row2("Branch", row.bankBranch || "—")}
       </table>
       <div class="box"><table class="amt">
-        ${row2("Invoice sub-total", fmtN(row.subTotal))}
-        ${row2("(−) 6% income withholding tax", row.applyWht ? "−" + fmtN(row.wht) : "n/a", row.applyWht ? "#b3261e" : "#999")}
-        ${row2("18% VAT (incl.)", row.applyVat ? fmtN(row.vat) : "n/a", "#555")}
+        ${row2(K.amountLine, fmtN(row.subTotal))}
+        ${K.tax ? row2("(−) 6% income withholding tax", row.applyWht ? "−" + fmtN(row.wht) : "n/a", row.applyWht ? "#b3261e" : "#999") : row2("Tax", "None — operating funds", "#999")}
+        ${K.tax ? row2("18% VAT (incl.)", row.applyVat ? fmtN(row.vat) : "n/a", "#555") : ""}
         <tr class="net"><td style="padding-top:9px">NET PAID</td><td style="padding-top:9px;text-align:right;font-family:'Courier New',monospace;color:#1b7a43">UGX ${fmtN(row.net)}</td></tr>
       </table></div>
       <div class="sig">${(PAYROLL_SIGNATORIES || []).map((s) => `<div>${isSigImage(s.signature) ? `<img src="${s.signature}" alt="">` : ""}<b>${s.name}</b>${s.title ? `<br><span style="font-size:11px;font-weight:700;color:#5a3a2a">${s.title}</span>` : ""}${sigContactLines(s).map((l) => `<br><span style="font-size:11px">${l}</span>`).join("")}</div>`).join("") || "<div>Approved Signatory</div>"}</div>
@@ -6242,7 +6272,7 @@ function SupplierPaymentAdvice({ ctx, run, row }) {
     w.document.close(); w.focus();
   };
   return (
-    <Modal title="Supplier Payment Advice" sub={`${row.name} · ${fmtDate(run.scheduleDate)}`} onClose={() => ctx.setModal(null)}
+    <Modal title={K.adviceTitle} sub={`${row.name} · ${fmtDate(run.scheduleDate)}`} onClose={() => ctx.setModal(null)}
       footer={<><Btn onClick={() => ctx.setModal(null)}>Close</Btn><Btn onClick={printAdvice}><Printer size={15} />Print</Btn><Btn onClick={resend}><Mail size={15} />{row.email ? "Email advice" : "No email on file"}</Btn><Btn variant="primary" onClick={downloadPdf}><FileText size={15} />Download PDF</Btn></>}>
       <div style={{ border: "1px solid var(--border)", borderRadius: 12, overflow: "hidden" }}>
         <div style={{ background: "var(--ink)", color: "#fff", padding: "14px 16px" }}>
@@ -6253,16 +6283,17 @@ function SupplierPaymentAdvice({ ctx, run, row }) {
         <div style={{ padding: "14px 16px" }}>
           {row.email && !isDraft && <div style={{ marginBottom: 10, display: "flex", alignItems: "center", gap: 7, fontSize: 12, color: "var(--success)", fontWeight: 600 }}><Mail size={14} />Emailed to {row.email}{run.emailedAt ? ` on ${fmtDate(run.emailedAt)}` : ""}</div>}
           {row.email && isDraft && <div style={{ marginBottom: 10, display: "flex", alignItems: "center", gap: 7, fontSize: 12, color: "var(--muted)", fontWeight: 600 }}><Mail size={14} />Ready to email to {row.email}</div>}
-          {kv("Supplier", row.name)}
-          {kv("TIN", row.tin)}
+          {kv(K.One, row.name)}
+          {K.tax && kv("TIN", row.tin)}
           {kv("Payment date", fmtDate(run.scheduleDate))}
           {kv("Reference", run.id)}
           {kv("Paid to", [row.bankName, row.bankAccount].filter(Boolean).join(" · "))}
           {kv("Branch", row.bankBranch)}
           <div style={{ marginTop: 12, background: "var(--surface)", border: "1px solid var(--border)", borderRadius: 10, padding: "12px 14px" }}>
-            {amt("Invoice sub-total", fmtN(row.subTotal))}
-            {amt("(−) 6% income withholding tax" + (row.applyWht ? "" : " · n/a"), row.applyWht ? "−" + fmtN(row.wht) : "—", row.applyWht ? "var(--danger)" : "var(--muted)")}
-            {amt("18% VAT (incl.)" + (row.applyVat ? "" : " · n/a"), row.applyVat ? fmtN(row.vat) : "—", "var(--text-2)")}
+            {amt(K.amountLine, fmtN(row.subTotal))}
+            {K.tax && amt("(−) 6% income withholding tax" + (row.applyWht ? "" : " · n/a"), row.applyWht ? "−" + fmtN(row.wht) : "—", row.applyWht ? "var(--danger)" : "var(--muted)")}
+            {K.tax && amt("18% VAT (incl.)" + (row.applyVat ? "" : " · n/a"), row.applyVat ? fmtN(row.vat) : "—", "var(--text-2)")}
+            {!K.tax && amt("Tax", "None — operating funds", "var(--muted)")}
             <div style={{ display: "flex", justifyContent: "space-between", borderTop: "1px dashed var(--border)", marginTop: 6, paddingTop: 8, fontWeight: 800 }}><span>Net paid</span><span className="mono" style={{ color: "var(--success)" }}>{ugx(row.net)}</span></div>
           </div>
         </div>
@@ -6274,29 +6305,32 @@ function SupplierPaymentAdvice({ ctx, run, row }) {
 // Single place to manage which suppliers are on the current schedule — every
 // active supplier with an on/off toggle. On adds a line (invoice amount entered
 // in the table); off removes all their lines. New suppliers can be created inline.
-function ManageScheduleSuppliers({ ctx }) {
+function ManageScheduleSuppliers({ ctx, kind }) {
+  const K = SCHED_KINDS[kind || "supplier"];
   const { store, reload, setModal } = ctx;
-  const suppliers = (store.suppliers || []).filter((s) => s.status !== "Inactive").sort((a, b) => a.name.localeCompare(b.name));
-  const lines = store.supplierSchedule || [];
+  const suppliers = (store[K.list] || []).filter((s) => s.status !== "Inactive").sort((a, b) => a.name.localeCompare(b.name));
+  const lines = store[K.lines] || [];
   const lineCount = (sid) => lines.filter((l) => l.supplierId === sid).length;
   const onCount = new Set(lines.map((l) => l.supplierId)).size;
   const [q, setQ] = useState("");
   const list = suppliers.filter((s) => !q || `${s.name} ${s.tin || ""} ${s.category || ""}`.toLowerCase().includes(q.toLowerCase()));
   const toggle = async (s) => {
     const mine = lines.filter((l) => l.supplierId === s.id);
-    if (mine.length) { for (const l of mine) await supplierScheduleApi.remove(l.id); }
+    if (mine.length) { for (const l of mine) await K.linesApi.remove(l.id); }
     else {
-      if (s.status === "Frozen") { alert(`“${s.name}” is frozen (payment held) and can't be added to a schedule.\n\nReactivate them in the Suppliers register first.`); return; }
-      await supplierScheduleApi.create({ supplierId: s.id, subTotal: 0, applyWht: s.whtDefault !== false, applyVat: s.vatDefault !== false });
+      if (s.status === "Frozen") { alert(`“${s.name}” is frozen (payment held) and can't be added to a schedule.\n\nReactivate them in the ${K.registerName} first.`); return; }
+      await K.linesApi.create({ supplierId: s.id, subTotal: 0, applyWht: K.tax && s.whtDefault !== false, applyVat: K.tax && s.vatDefault !== false });
     }
     await reload();
   };
   return (
-    <Modal title="Manage suppliers on schedule" sub={`${onCount} of ${suppliers.length} active suppliers on this schedule`} onClose={() => setModal(null)}
+    <Modal title={`Manage ${K.many} on schedule`} sub={`${onCount} of ${suppliers.length} active ${K.many} on this schedule`} onClose={() => setModal(null)}
       footer={<Btn variant="primary" onClick={() => setModal(null)}>Done</Btn>}>
       <div style={{ display: "flex", flexDirection: "column", gap: 10 }}>
-        <div style={{ fontSize: 12.5, color: "var(--text-2)" }}>Turn a supplier on to add them to this schedule, off to remove them. Enter each invoice amount in the schedule table (the 6% WHT, 18% VAT and Net Pay fill in automatically).</div>
-        <SearchBox value={q} onChange={setQ} placeholder="Search supplier, TIN or category…" />
+        <div style={{ fontSize: 12.5, color: "var(--text-2)" }}>{K.tax
+          ? "Turn a supplier on to add them to this schedule, off to remove them. Enter each invoice amount in the schedule table (the 6% WHT, 18% VAT and Net Pay fill in automatically)."
+          : "Turn a beneficiary on to add them to this schedule, off to remove them. Enter each amount in the schedule table — no tax is applied, so Net Pay equals the amount."}</div>
+        <SearchBox value={q} onChange={setQ} placeholder={K.tax ? "Search supplier, TIN or category…" : "Search beneficiary, purpose or bank…"} />
         <div style={{ display: "flex", flexDirection: "column", gap: 8, maxHeight: 380, overflowY: "auto" }}>
           {list.map((s) => {
             const n = lineCount(s.id);
@@ -6318,18 +6352,19 @@ function ManageScheduleSuppliers({ ctx }) {
               </div>
             );
           })}
-          {list.length === 0 && <div style={{ padding: "10px 4px", fontSize: 13, color: "var(--muted)" }}>No suppliers match “{q}”.</div>}
+          {list.length === 0 && <div style={{ padding: "10px 4px", fontSize: 13, color: "var(--muted)" }}>No {K.many} match “{q}”.</div>}
         </div>
       </div>
     </Modal>
   );
 }
 
-function SupplierDraft({ ctx, date, setDate }) {
+function SupplierDraft({ ctx, date, setDate, kind }) {
+  const K = SCHED_KINDS[kind || "supplier"];
   const { store, setModal, reload } = ctx;
   // Drop lines whose supplier no longer exists (deleted supplier) so they never show or get paid.
-  const supplierIdSet = new Set((store.suppliers || []).map((s) => s.id));
-  const liveLines = (store.supplierSchedule || []).filter((l) => supplierIdSet.has(l.supplierId));
+  const supplierIdSet = new Set((store[K.list] || []).map((s) => s.id));
+  const liveLines = (store[K.lines] || []).filter((l) => supplierIdSet.has(l.supplierId));
   // One line per supplier: the schedule relates to the register one-to-one. If a
   // supplier somehow has more than one line (e.g. added twice), merge them — sum the
   // sub-totals, keep the earliest line as the canonical row, and record the extra
@@ -6352,71 +6387,71 @@ function SupplierDraft({ ctx, date, setDate }) {
     deduping.current = true;
     (async () => {
       try {
-        for (const l of lines) { if (l._extraIds.length) await supplierScheduleApi.update(l.id, { subTotal: l.subTotal }); }
-        for (const id of extras) await supplierScheduleApi.remove(id);
+        for (const l of lines) { if (l._extraIds.length) await K.linesApi.update(l.id, { subTotal: l.subTotal }); }
+        for (const id of extras) await K.linesApi.remove(id);
         await reload();
       } catch { /* leave the duplicates; the merged view is still correct */ }
       finally { deduping.current = false; }
     })();
   }); // eslint-disable-line react-hooks/exhaustive-deps
-  // Resolve each line against the LIVE register (store.suppliers) so names, bank,
+  // Resolve each line against the LIVE register (store[K.list]) so names, bank,
   // TIN and freeze state match the current Suppliers list, not the module seed.
-  const frozenIds = new Set((store.suppliers || []).filter((s) => s.status === "Frozen").map((s) => s.id));
-  const rows = lines.map((line) => { const r = resolveScheduleLine(line, store.suppliers); return { ...r, held: frozenIds.has(r.supplierId) }; });
+  const frozenIds = new Set((store[K.list] || []).filter((s) => s.status === "Frozen").map((s) => s.id));
+  const rows = lines.map((line) => { const r = resolveScheduleLine(line, store[K.list]); return { ...r, held: frozenIds.has(r.supplierId) }; });
   const payable = rows.filter((r) => !r.held); // frozen suppliers' lines are held out of payment
   const heldRows = rows.filter((r) => r.held);
   const t = payable.reduce((a, r) => ({ subTotal: a.subTotal + r.subTotal, wht: a.wht + r.wht, vat: a.vat + r.vat, net: a.net + r.net }), { subTotal: 0, wht: 0, vat: 0, net: 0 });
-  const hasSuppliers = (store.suppliers || []).some((s) => s.status !== "Inactive");
+  const hasSuppliers = (store[K.list] || []).some((s) => s.status !== "Inactive");
   const [chequeNo, setChequeNo] = useState("");
 
   const removeRow = async (r) => {
-    if (window.confirm(`Remove “${r.name}” from this schedule?\n\nThis only takes the line off the schedule — the supplier stays in the Suppliers register.`)) {
-      await supplierScheduleApi.remove(r.id); await reload();
+    if (window.confirm(`Remove “${r.name}” from this schedule?\n\nThis only takes the line off the schedule — the ${K.one} stays in the ${K.registerName}.`)) {
+      await K.linesApi.remove(r.id); await reload();
     }
   };
   const exportCsv = () => {
     const out = [];
-    out.push([`SUPPLIERS PAYMENT SCHEDULE : ${date}`].map((x) => `"${x}"`).join(","));
+    out.push([`${K.title.toUpperCase()} : ${date}`].map((x) => `"${x}"`).join(","));
     if (chequeNo) out.push([`Cheque No.:,${chequeNo}`].map((x) => `"${x}"`).join(","));
-    out.push(["No", "Name", "TIN", "Account Number", "Bank", "Branch", "Sub Total", "(-)6% Income With Holding", "18% VAT (incl.)", "Net Pay"].join(","));
-    rows.forEach((r, i) => out.push([i + 1, r.held ? r.name + " (PAYMENT HELD)" : r.name, r.tin, r.bankAccount, r.bankName, r.bankBranch, r.subTotal, r.wht, r.vat, r.held ? "HELD" : r.net].map((x) => `"${x ?? ""}"`).join(",")));
-    out.push(["", "TOTAL (payable)", "", "", "", "", t.subTotal, t.wht, t.vat, t.net].map((x) => `"${x}"`).join(","));
+    out.push(["No", "Name", ...(K.tax ? ["TIN"] : []), "Account Number", "Bank", "Branch", K.amount, ...(K.tax ? ["(-)6% Income With Holding", "18% VAT (incl.)"] : []), "Net Pay"].join(","));
+    rows.forEach((r, i) => out.push([i + 1, r.held ? r.name + " (PAYMENT HELD)" : r.name, ...(K.tax ? [r.tin] : []), r.bankAccount, r.bankName, r.bankBranch, r.subTotal, ...(K.tax ? [r.wht, r.vat] : []), r.held ? "HELD" : r.net].map((x) => `"${x ?? ""}"`).join(",")));
+    out.push(["", "TOTAL (payable)", ...(K.tax ? [""] : []), "", "", "", t.subTotal, ...(K.tax ? [t.wht, t.vat] : []), t.net].map((x) => `"${x}"`).join(","));
     out.push(...signatoryCsvLines(PAYROLL_SIGNATORIES));
-    downloadFile(`gla-supplier-schedule-${date}.csv`, out.join("\n"));
+    downloadFile(`gla-${K.csvFile}-schedule-${date}.csv`, out.join("\n"));
   };
   const exportPdf = () => downloadReportPdf({
-    filename: `GLA-Supplier-Schedule-${date}.pdf`,
-    eyebrow: "Procurement",
+    filename: `GLA-${K.file}-Schedule-${date}.pdf`,
+    eyebrow: K.eyebrow,
     signatories: PAYROLL_SIGNATORIES,
-    title: "Suppliers Payment Schedule",
-    subtitle: `Schedule date: ${fmtDate(date)} · ${rows.length} suppliers`,
-    meta: [...(chequeNo ? [`Cheque No: ${chequeNo}`] : []), `Sub-total: UGX ${fmtN(t.subTotal)}   6% WHT: UGX ${fmtN(t.wht)}   18% VAT: UGX ${fmtN(t.vat)}   Net payable: UGX ${fmtN(t.net)}`],
-    head: ["#", "Name", "Account Number", "Bank", "Branch", "Sub Total", "(-) 6% WHT", "18% VAT (incl.)", "Net Pay"],
-    body: rows.map((r, i) => [i + 1, r.held ? r.name + " (held)" : r.name, r.bankAccount || "", r.bankName || "", r.bankBranch || "", fmtN(r.subTotal), r.applyWht ? fmtN(r.wht) : "n/a", r.applyVat ? fmtN(r.vat) : "n/a", r.held ? "HELD" : fmtN(r.net)])
-      .concat([["", "TOTAL (payable)", "", "", "", fmtN(t.subTotal), fmtN(t.wht), fmtN(t.vat), fmtN(t.net)]]),
+    title: K.title,
+    subtitle: `Schedule date: ${fmtDate(date)} · ${rows.length} ${K.many}`,
+    meta: [...(chequeNo ? [`Cheque No: ${chequeNo}`] : []), K.tax ? `Sub-total: UGX ${fmtN(t.subTotal)}   6% WHT: UGX ${fmtN(t.wht)}   18% VAT: UGX ${fmtN(t.vat)}   Net payable: UGX ${fmtN(t.net)}` : `Total payable: UGX ${fmtN(t.net)} · no tax applied`],
+    head: ["#", "Name", "Account Number", "Bank", "Branch", K.amount, ...(K.tax ? ["(-) 6% WHT", "18% VAT (incl.)"] : []), "Net Pay"],
+    body: rows.map((r, i) => [i + 1, r.held ? r.name + " (held)" : r.name, r.bankAccount || "", r.bankName || "", r.bankBranch || "", fmtN(r.subTotal), ...(K.tax ? [r.applyWht ? fmtN(r.wht) : "n/a", r.applyVat ? fmtN(r.vat) : "n/a"] : []), r.held ? "HELD" : fmtN(r.net)])
+      .concat([["", "TOTAL (payable)", "", "", "", fmtN(t.subTotal), ...(K.tax ? [fmtN(t.wht), fmtN(t.vat)] : []), fmtN(t.net)]]),
     orientation: "landscape",
   });
   // Supplier bank payment schedule — net payable per supplier, like the staff bank report.
-  const bankKey = `sup-${date}`;
+  const bankKey = `${K.bankPrefix}-${date}`;
   const bankRec = bankApprovalFor(store, bankKey);
   const bankReportPdf = (rec = bankRec) => downloadReportPdf({
-    filename: `GLA-Supplier-Bank-Report-${date}.pdf`,
-    eyebrow: "Procurement",
+    filename: `GLA-${K.file}-Bank-Report-${date}.pdf`,
+    eyebrow: K.eyebrow,
     signatories: bankSignatories(rec),
-    title: "Supplier Bank Payment Schedule Report",
-    subtitle: `Schedule date: ${fmtDate(date)} · net payable to suppliers`,
+    title: K.bankTitle,
+    subtitle: `Schedule date: ${fmtDate(date)} · net payable to ${K.many}`,
     meta: [`Cheque No: ${chequeNo || "__________________________"}`, `Total net payable: UGX ${fmtN(t.net)}`, `Status: ${bankApprovalState(rec) === "authorized" ? "AUTHORIZED FOR THE BANK" : bankApprovalState(rec) === "certified" ? "CERTIFIED — awaiting Managing Director authorization" : "DRAFT — awaiting signatures"}`],
-    head: ["#", "Supplier", "Account Number", "Bank", "Branch", "Net Pay (UGX)"],
+    head: ["#", K.One, "Account Number", "Bank", "Branch", "Net Pay (UGX)"],
     body: payable.map((r, i) => [i + 1, r.name, r.bankAccount || "", r.bankName || "", r.bankBranch || "", fmtN(r.net)])
       .concat([["", "TOTAL NET PAYABLE", "", "", "", fmtN(t.net)]]),
   });
   const bankReportExcel = () => downloadBankReportXlsx({
-    title: "Supplier Bank Payment Schedule Report", eyebrow: "PROCUREMENT", nameHeader: "Supplier",
-    subtitle: `Schedule date: ${fmtDate(date)} · net payable to suppliers`,
+    title: K.bankTitle, eyebrow: K.eyebrow.toUpperCase(), nameHeader: K.One,
+    subtitle: `Schedule date: ${fmtDate(date)} · net payable to ${K.many}`,
     chequeNo: chequeNo || "__________________________",
     signatories: bankSignatories(bankRec),
     rows: payable.map((r, i) => ({ no: i + 1, name: r.name, account: r.bankAccount, bank: r.bankName, branch: r.bankBranch, net: r.net })),
-    filename: `GLA-Supplier-Bank-Report-${date}.xlsx`,
+    filename: `GLA-${K.file}-Bank-Report-${date}.xlsx`,
   });
 
   const grp = (bg, color) => ({ background: bg, color, fontWeight: 700, fontSize: 11.5, letterSpacing: ".04em", textTransform: "uppercase", textAlign: "center", padding: "8px 10px", borderBottom: "1px solid var(--border-strong)", borderRight: "1px solid var(--border-strong)" });
@@ -6431,24 +6466,25 @@ function SupplierDraft({ ctx, date, setDate }) {
   return (
     <>
       <div style={{ display: "grid", gap: 16, gridTemplateColumns: "repeat(auto-fit, minmax(180px, 1fr))", marginBottom: 16 }}>
-        <StatCard Icon={FileText} label="Sub-total (invoices)" value={ugxShort(t.subTotal)} meta={`${rows.length} suppliers`} tone="brand" />
-        <StatCard Icon={TrendingUp} label="6% WHT (deducted)" value={ugxShort(t.wht)} meta="income withholding" tone="warning" />
-        <StatCard Icon={Plus} label="18% VAT (net-neutral)" value={ugxShort(t.vat)} meta="collected & remitted" tone="accent" />
-        <StatCard Icon={Check} label="Net payable" value={ugxShort(t.net)} meta="to suppliers" tone="success" />
+        <StatCard Icon={FileText} label={K.tax ? "Sub-total (invoices)" : "Total amount"} value={ugxShort(t.subTotal)} meta={`${rows.length} ${K.many}`} tone="brand" />
+        {K.tax && <StatCard Icon={TrendingUp} label="6% WHT (deducted)" value={ugxShort(t.wht)} meta="income withholding" tone="warning" />}
+        {K.tax && <StatCard Icon={Plus} label="18% VAT (net-neutral)" value={ugxShort(t.vat)} meta="collected & remitted" tone="accent" />}
+        <StatCard Icon={Check} label="Net payable" value={ugxShort(t.net)} meta={K.tax ? `to ${K.many}` : "no tax applied"} tone="success" />
       </div>
-      <Banner Icon={Landmark}>Suppliers Payment Schedule — lines are picked from the <b>Suppliers</b> register. Net Pay = Sub total − 6% income withholding tax. The sub-total is VAT-inclusive: it is divided by 1.18 to get the VAT-exclusive base, the 6% is charged on that base, and the 18% VAT is added back — so VAT is net-neutral and only the withholding reduces the payment. Use <b>Manage suppliers</b> to add or remove suppliers, then enter each invoice amount on its row; bank details, the 6%, 18% and Net Pay fill in automatically.</Banner>
-      {heldRows.length > 0 && <Banner Icon={Ban} tone="warning">{heldRows.length} line{heldRows.length === 1 ? " is" : "s are"} for frozen supplier{heldRows.length === 1 ? "" : "s"} ({heldRows.map((r) => r.name).join(", ")}) — marked <b>Payment held</b> and excluded from the net payable, the bank report and processing. Reactivate the supplier in the <b>Suppliers</b> register to pay them.</Banner>}
+      {K.tax ? <Banner Icon={Landmark}>Suppliers Payment Schedule — lines are picked from the <b>Suppliers</b> register. Net Pay = Sub total − 6% income withholding tax. The sub-total is VAT-inclusive: it is divided by 1.18 to get the VAT-exclusive base, the 6% is charged on that base, and the 18% VAT is added back — so VAT is net-neutral and only the withholding reduces the payment. Use <b>Manage suppliers</b> to add or remove suppliers, then enter each invoice amount on its row; bank details, the 6%, 18% and Net Pay fill in automatically.</Banner>
+        : <Banner Icon={Landmark}>Operating Costs Payment Schedule — lines are picked from the <b>Operating Costs</b> register. These are funds for the company's day-to-day running costs, so <b>no tax is applied</b>: Net Pay equals the amount. Use <b>Manage beneficiaries</b> to add or remove beneficiaries, then enter each amount on its row.</Banner>}
+      {heldRows.length > 0 && <Banner Icon={Ban} tone="warning">{heldRows.length} line{heldRows.length === 1 ? " is" : "s are"} for frozen {heldRows.length === 1 ? K.one : K.many} ({heldRows.map((r) => r.name).join(", ")}) — marked <b>Payment held</b> and excluded from the net payable, the bank report and processing. Reactivate the {K.one} in the <b>{K.registerName}</b> to pay them.</Banner>}
       <div style={{ display: "flex", alignItems: "center", gap: 12, marginBottom: 16, flexWrap: "wrap" }}>
         <span style={{ fontSize: 12, color: "var(--text-2)" }}>Schedule date</span>
         <Input type="date" value={date} onChange={(e) => setDate(e.target.value)} style={{ width: "auto" }} />
       </div>
       <Card>
-        <CardHead title={`Suppliers Payment Schedule — ${fmtDate(date)}`} />
+        <CardHead title={`${K.title} — ${fmtDate(date)}`} />
         <div style={{ display: "flex", gap: 8, flexWrap: "wrap", alignItems: "center", padding: "12px 20px", borderBottom: "1px solid var(--border)" }}>
-          <Btn size="sm" variant="primary" onClick={() => setModal(() => (cc) => <ManageScheduleSuppliers ctx={cc} />)}><Building2 size={14} />Manage suppliers</Btn>
+          <Btn size="sm" variant="primary" onClick={() => setModal(() => (cc) => <ManageScheduleSuppliers ctx={cc} kind={K.id} />)}><Building2 size={14} />Manage {K.many}</Btn>
           <Input value={chequeNo} onChange={(e) => setChequeNo(e.target.value)} placeholder="Cheque No." title="Cheque number for the bank report" style={{ width: 120, padding: "6px 9px", fontSize: 12.5 }} />
           <div style={{ flex: 1 }} />
-          <BankSignoffButton ctx={ctx} reportKey={bankKey} reportTitle="Supplier Bank Payment Schedule Report" onDownload={(rec) => bankReportPdf(rec)} />
+          <BankSignoffButton ctx={ctx} reportKey={bankKey} reportTitle={K.bankTitle} onDownload={(rec) => bankReportPdf(rec)} />
           <Btn size="sm" onClick={() => bankReportPdf()}><Landmark size={14} />Bank report (PDF)</Btn>
           <Btn size="sm" onClick={bankReportExcel}><Landmark size={14} />Bank report (Excel)</Btn>
           <Btn size="sm" onClick={exportPdf}><FileText size={14} />Schedule Report (PDF)</Btn>
@@ -6461,13 +6497,13 @@ function SupplierDraft({ ctx, date, setDate }) {
                 <th rowSpan={2} style={grp("var(--surface)", "var(--text-2)")}>#</th>
                 <th rowSpan={2} style={{ ...grp("var(--surface)", "var(--text-2)"), textAlign: "left" }}>Bank / Name</th>
                 <th colSpan={3} style={grp("#ffe94d", "#4a3a06")}>Bank Details</th>
-                <th colSpan={3} style={grp("#ffe94d", "#4a3a06")}>Payment Details</th>
+                <th colSpan={K.tax ? 3 : 1} style={grp("#ffe94d", "#4a3a06")}>Payment Details</th>
                 <th rowSpan={2} style={grp("#b8e4c6", "#0d3d24")}>Net Pay</th>
                 <th rowSpan={2} style={grp("var(--surface)", "var(--text-2)")}></th>
               </tr>
               <tr>
                 <th style={sub}>Account Number</th><th style={sub}>Bank</th><th style={sub}>Branch</th>
-                <th style={subR}>Sub Total</th><th style={subR}>(−) 6% Withholding</th><th style={subR}>18% VAT (incl.)</th>
+                <th style={subR}>{K.amount}</th>{K.tax && <><th style={subR}>(−) 6% Withholding</th><th style={subR}>18% VAT (incl.)</th></>}
               </tr>
             </thead>
             <tbody>
@@ -6479,27 +6515,27 @@ function SupplierDraft({ ctx, date, setDate }) {
                   <td style={{ ...cell, opacity: r.held ? 0.6 : 1 }}>{dash(r.bankName)}</td>
                   <td style={{ ...cell, opacity: r.held ? 0.6 : 1 }}>{dash(r.bankBranch)}</td>
                   <td style={{ ...cellR, opacity: r.held ? 0.6 : 1 }}>{fmtN(r.subTotal)}</td>
-                  <td style={{ ...cellR, color: r.applyWht ? "var(--danger)" : "var(--muted)", opacity: r.held ? 0.6 : 1 }}>{r.applyWht ? (r.wht ? "−" + fmtN(r.wht) : "0") : "n/a"}</td>
-                  <td style={{ ...cellR, color: "var(--text-2)", opacity: r.held ? 0.6 : 1 }}>{r.applyVat ? (r.vat ? fmtN(r.vat) : "0") : "n/a"}</td>
+                  {K.tax && <td style={{ ...cellR, color: r.applyWht ? "var(--danger)" : "var(--muted)", opacity: r.held ? 0.6 : 1 }}>{r.applyWht ? (r.wht ? "−" + fmtN(r.wht) : "0") : "n/a"}</td>}
+                  {K.tax && <td style={{ ...cellR, color: "var(--text-2)", opacity: r.held ? 0.6 : 1 }}>{r.applyVat ? (r.vat ? fmtN(r.vat) : "0") : "n/a"}</td>}
                   <td style={{ ...cellR, fontWeight: 700, color: r.held ? "var(--warning)" : "var(--success)" }}>{r.held ? "HELD" : fmtN(r.net)}</td>
                   <td style={{ ...cell, textAlign: "right" }}>
                     <div style={{ display: "flex", gap: 5, justifyContent: "flex-end" }}>
-                      <Btn size="sm" onClick={() => setModal(() => (cc) => <SupplierPaymentAdvice ctx={cc} run={{ id: "DRAFT", scheduleDate: date, emailedAt: "" }} row={r} />)} title="Payment slip — print or email"><Printer size={13} /></Btn>
-                      <Btn size="sm" onClick={() => setModal(() => (cc) => <ScheduleLineForm ctx={cc} id={r.id} />)} title="Edit line"><Pencil size={13} /></Btn>
+                      <Btn size="sm" onClick={() => setModal(() => (cc) => <SupplierPaymentAdvice ctx={cc} run={{ id: "DRAFT", scheduleDate: date, emailedAt: "" }} row={r} kind={K.id} />)} title="Payment slip — print or email"><Printer size={13} /></Btn>
+                      <Btn size="sm" onClick={() => setModal(() => (cc) => <ScheduleLineForm ctx={cc} id={r.id} kind={K.id} />)} title="Edit line"><Pencil size={13} /></Btn>
                       <Btn size="sm" onClick={() => removeRow(r)} title="Remove from schedule"><Trash2 size={13} /></Btn>
                     </div>
                   </td>
                 </tr>
               ))}
-              {!rows.length && <tr><td colSpan={10} style={{ ...cell, textAlign: "center", color: "var(--muted)", padding: "28px 10px" }}>{hasSuppliers ? "No lines yet. Use “Manage suppliers” to add suppliers to this schedule." : "No suppliers yet. Add suppliers in the Suppliers module first, then pick them here."}</td></tr>}
+              {!rows.length && <tr><td colSpan={K.tax ? 10 : 8} style={{ ...cell, textAlign: "center", color: "var(--muted)", padding: "28px 10px" }}>{hasSuppliers ? `No lines yet. Use “Manage ${K.many}” to add ${K.many} to this schedule.` : `No ${K.many} yet. Add ${K.many} in the ${K.registerName} first, then pick them here.`}</td></tr>}
               {rows.length > 0 && (
                 <tr>
                   <td style={tot}></td>
                   <td style={tot}>TOTAL · {payable.length} payable{heldRows.length ? ` · ${heldRows.length} held` : ""}</td>
                   <td style={tot} colSpan={3}></td>
                   <td style={totR}>{fmtN(t.subTotal)}</td>
-                  <td style={totR}>{fmtN(t.wht)}</td>
-                  <td style={totR}>{fmtN(t.vat)}</td>
+                  {K.tax && <td style={totR}>{fmtN(t.wht)}</td>}
+                  {K.tax && <td style={totR}>{fmtN(t.vat)}</td>}
                   <td style={{ ...totR, color: "#34d399", fontSize: 13.5 }}>{fmtN(t.net)}</td>
                   <td style={tot}></td>
                 </tr>
@@ -6514,16 +6550,17 @@ function SupplierDraft({ ctx, date, setDate }) {
 
 // A schedule line: pick a supplier from the register, enter the invoice sub-total,
 // and toggle the 6% WHT / 18% VAT (defaulting to the supplier's tax defaults).
-function ScheduleLineForm({ ctx, id }) {
+function ScheduleLineForm({ ctx, id, kind }) {
+  const K = SCHED_KINDS[kind || "supplier"];
   const adding = !id;
-  const suppliers = (ctx.store.suppliers || []).filter((s) => s.status !== "Inactive" && s.status !== "Frozen");
-  const existing = (ctx.store.supplierSchedule || []).find((l) => l.id === id);
+  const suppliers = (ctx.store[K.list] || []).filter((s) => s.status !== "Inactive" && s.status !== "Frozen");
+  const existing = (ctx.store[K.lines] || []).find((l) => l.id === id);
   const [f, setF] = useState(existing
     ? { supplierId: existing.supplierId, subTotal: existing.subTotal, applyWht: existing.applyWht !== false, applyVat: existing.applyVat !== false }
     : { supplierId: suppliers[0]?.id || "", subTotal: 0, applyWht: suppliers[0]?.whtDefault !== false, applyVat: suppliers[0]?.vatDefault !== false });
-  // Resolve against the LIVE register (ctx.store.suppliers), not the module seed,
+  // Resolve against the LIVE register (ctx.store[K.list]), not the module seed,
   // so the preview name/TIN/bank and the tax defaults match the current supplier.
-  const liveSupplier = (supplierId) => (ctx.store.suppliers || []).find((s) => s.id === supplierId) || {};
+  const liveSupplier = (supplierId) => (ctx.store[K.list] || []).find((s) => s.id === supplierId) || {};
   const sup = liveSupplier(f.supplierId);
   const set = (k) => (e) => setF({ ...f, [k]: e.target.value });
   const toggle = (k) => () => setF({ ...f, [k]: !f[k] });
@@ -6532,18 +6569,18 @@ function ScheduleLineForm({ ctx, id }) {
     setF((cur) => ({ ...cur, supplierId, applyWht: s.whtDefault !== false, applyVat: s.vatDefault !== false }));
   };
   // Suppliers already on the current draft — flag so users don't add a duplicate line unknowingly.
-  const onDraft = new Set((ctx.store.supplierSchedule || []).filter((l) => l.id !== id).map((l) => l.supplierId));
+  const onDraft = new Set((ctx.store[K.lines] || []).filter((l) => l.id !== id).map((l) => l.supplierId));
   const dupe = adding && onDraft.has(f.supplierId);
-  const d = deriveSupplier(f);
+  const d = deriveSupplier(K.tax ? f : { ...f, applyWht: false, applyVat: false });
   const submit = async () => {
-    if (!f.supplierId) return alert("Pick a supplier. Add one in the Suppliers module first if the list is empty.");
-    const payload = { supplierId: f.supplierId, subTotal: Number(f.subTotal) || 0, applyWht: !!f.applyWht, applyVat: !!f.applyVat };
+    if (!f.supplierId) return alert(`Pick a ${K.one}. Add one in the ${K.registerName} first if the list is empty.`);
+    const payload = { supplierId: f.supplierId, subTotal: Number(f.subTotal) || 0, applyWht: K.tax && !!f.applyWht, applyVat: K.tax && !!f.applyVat };
     // One line per supplier: if adding for a supplier already on the schedule, update
     // their existing line instead of creating a duplicate.
-    const existingForSupplier = (ctx.store.supplierSchedule || []).find((l) => l.supplierId === f.supplierId);
-    if (!adding) await supplierScheduleApi.update(id, payload);
-    else if (existingForSupplier) await supplierScheduleApi.update(existingForSupplier.id, payload);
-    else await supplierScheduleApi.create(payload);
+    const existingForSupplier = (ctx.store[K.lines] || []).find((l) => l.supplierId === f.supplierId);
+    if (!adding) await K.linesApi.update(id, payload);
+    else if (existingForSupplier) await K.linesApi.update(existingForSupplier.id, payload);
+    else await K.linesApi.create(payload);
     await ctx.reload(); ctx.setModal(null);
   };
   const Toggle = ({ on, onClick, label, hint }) => (
@@ -6556,29 +6593,29 @@ function ScheduleLineForm({ ctx, id }) {
   );
   const previewRow = { display: "flex", justifyContent: "space-between", fontSize: 12.5, padding: "4px 0" };
   return (
-    <Modal title={adding ? "Add schedule line" : "Edit schedule line"} sub="Pick a supplier and enter the invoice amount" onClose={() => ctx.setModal(null)}
+    <Modal title={adding ? "Add schedule line" : "Edit schedule line"} sub={K.tax ? "Pick a supplier and enter the invoice amount" : "Pick a beneficiary and enter the amount"} onClose={() => ctx.setModal(null)}
       footer={<><Btn onClick={() => ctx.setModal(null)}>Cancel</Btn><Btn variant="primary" onClick={submit}><Check size={15} />{adding ? "Add line" : "Save changes"}</Btn></>}>
       {!suppliers.length ? (
-        <div style={{ padding: "8px 2px", color: "var(--text-2)", fontSize: 13 }}>No active suppliers yet. Open the <b>Suppliers</b> module and add a supplier first, then come back to add it to the schedule.</div>
+        <div style={{ padding: "8px 2px", color: "var(--text-2)", fontSize: 13 }}>No active {K.many} yet. Open the <b>{K.registerName}</b> and add a {K.one} first, then come back to add it to the schedule.</div>
       ) : (
         <div style={formGrid}>
-          <FieldsetTitle first>Supplier</FieldsetTitle>
-          <Field label="Supplier" required full hint="Search the Suppliers register by name, TIN or category">
-            <SupplierSearch suppliers={suppliers} value={f.supplierId} onSelect={pickSupplier} />
+          <FieldsetTitle first>{K.One}</FieldsetTitle>
+          <Field label={K.One} required full hint={`Search the ${K.registerName} by name${K.tax ? ", TIN" : ""} or category`}>
+            <SupplierSearch suppliers={suppliers} value={f.supplierId} onSelect={pickSupplier} placeholder={K.tax ? undefined : "Search beneficiary or purpose…"} />
           </Field>
           <div style={{ gridColumn: "1 / -1", background: "var(--surface)", border: "1px solid var(--border)", borderRadius: 10, padding: "10px 14px", fontSize: 12.5, color: "var(--text-2)" }}>
             <div><b style={{ color: "var(--text)" }}>{sup.name || "—"}</b>{sup.tin ? ` · TIN ${sup.tin}` : ""}</div>
             <div style={{ marginTop: 2 }}>{[sup.bankName, sup.bankAccount, sup.bankBranch].filter(Boolean).join(" · ") || "No bank details on file"}</div>
           </div>
           {dupe && <div style={{ gridColumn: "1 / -1", display: "flex", alignItems: "center", gap: 8, background: "var(--warning-dim)", color: "var(--warning)", borderRadius: 10, padding: "9px 12px", fontSize: 12.5, fontWeight: 600 }}><AlertTriangle size={15} />This supplier is already on the current schedule — saving will update their existing line (one line per supplier).</div>}
-          <FieldsetTitle>Invoice</FieldsetTitle>
-          <Field label="Sub total (UGX)" full hint="Invoice amount before tax"><Input type="number" value={f.subTotal} onChange={set("subTotal")} /></Field>
-          <Field label="6% income withholding"><Toggle on={f.applyWht} onClick={toggle("applyWht")} label={f.applyWht ? "Applied (−6%)" : "Not applied"} hint="Optional — deducted" /></Field>
-          <Field label="18% VAT"><Toggle on={f.applyVat} onClick={toggle("applyVat")} label={f.applyVat ? "Applied (net-neutral)" : "Not applied"} hint="Reduces the 6% base, then added back" /></Field>
+          <FieldsetTitle>{K.tax ? "Invoice" : "Amount"}</FieldsetTitle>
+          <Field label={K.tax ? "Sub total (UGX)" : "Amount (UGX)"} full hint={K.amountHint}><Input type="number" value={f.subTotal} onChange={set("subTotal")} /></Field>
+          {K.tax && <Field label="6% income withholding"><Toggle on={f.applyWht} onClick={toggle("applyWht")} label={f.applyWht ? "Applied (−6%)" : "Not applied"} hint="Optional — deducted" /></Field>}
+          {K.tax && <Field label="18% VAT"><Toggle on={f.applyVat} onClick={toggle("applyVat")} label={f.applyVat ? "Applied (net-neutral)" : "Not applied"} hint="Reduces the 6% base, then added back" /></Field>}
           <div style={{ gridColumn: "1 / -1", background: "var(--surface)", border: "1px solid var(--border)", borderRadius: 10, padding: "12px 14px" }}>
-            <div style={previewRow}><span style={{ color: "var(--text-2)" }}>Sub total</span><span className="mono">{ugx(d.subTotal)}</span></div>
-            <div style={previewRow}><span style={{ color: "var(--text-2)" }}>(−) 6% income withholding{f.applyWht ? "" : " · off"}</span><span className="mono" style={{ color: f.applyWht ? "var(--danger)" : "var(--muted)" }}>{f.applyWht ? "−" + ugx(d.wht) : "—"}</span></div>
-            <div style={previewRow}><span style={{ color: "var(--text-2)" }}>18% VAT (incl.){f.applyVat ? "" : " · off"}</span><span className="mono" style={{ color: f.applyVat ? "var(--text-2)" : "var(--muted)" }}>{f.applyVat ? ugx(d.vat) : "—"}</span></div>
+            <div style={previewRow}><span style={{ color: "var(--text-2)" }}>{K.tax ? "Sub total" : "Amount"}</span><span className="mono">{ugx(d.subTotal)}</span></div>
+            {K.tax && <div style={previewRow}><span style={{ color: "var(--text-2)" }}>(−) 6% income withholding{f.applyWht ? "" : " · off"}</span><span className="mono" style={{ color: f.applyWht ? "var(--danger)" : "var(--muted)" }}>{f.applyWht ? "−" + ugx(d.wht) : "—"}</span></div>}
+            {K.tax && <div style={previewRow}><span style={{ color: "var(--text-2)" }}>18% VAT (incl.){f.applyVat ? "" : " · off"}</span><span className="mono" style={{ color: f.applyVat ? "var(--text-2)" : "var(--muted)" }}>{f.applyVat ? ugx(d.vat) : "—"}</span></div>}
             <div style={{ ...previewRow, borderTop: "1px dashed var(--border)", marginTop: 4, paddingTop: 8, fontWeight: 700 }}><span>Net Pay</span><span className="mono" style={{ color: "var(--success)" }}>{ugx(d.net)}</span></div>
           </div>
         </div>
@@ -6687,10 +6724,88 @@ function Suppliers({ ctx }) {
   );
 }
 
-function nextSupplierId(suppliers) {
-  const nums = (suppliers || []).map((s) => parseInt(String(s.id).replace(/\D/g, ""), 10)).filter((n) => !isNaN(n));
-  return "SUP-" + String((nums.length ? Math.max(...nums) : 0) + 1).padStart(3, "0");
+/* ============================ Operating Costs ============================ */
+// Beneficiaries who receive funds for the company's day-to-day running costs.
+// Built on the Suppliers register, without tax: they are not paid for goods or
+// services. HR & Admin add and manage them; payments are scheduled under
+// Payroll → Operating Costs Schedule Payments.
+function OperatingCosts({ ctx }) {
+  const K = SCHED_KINDS.opcost;
+  const { store, setModal } = ctx;
+  const all = store[K.list] || [];
+  const lines = store[K.lines] || [];
+  const runs = store[K.runs] || [];
+  const manage = K.canManage(ctx);
+  const [q, setQ] = useState("");
+  const [cat, setCat] = useState("");
+  const list = all.filter((s) => (!cat || s.category === cat) && (!q || [s.name, s.category, s.contactPerson, s.bankName, s.bankAccount, s.email, s.phone].join(" ").toLowerCase().includes(q.toLowerCase())))
+    .slice().sort((a, b) => String(a.name).localeCompare(String(b.name)));
+  const onSchedule = new Set(lines.filter((l) => all.some((s) => s.id === l.supplierId)).map((l) => l.supplierId));
+  const yr = TODAY.slice(0, 4);
+  const paidThisYear = runs.filter((r) => String(r.scheduleDate || "").startsWith(yr)).reduce((a, r) => a + ((r.totals && r.totals.net) || 0), 0);
+  const statusTone = (st) => (st === "Inactive" ? "muted" : st === "Frozen" ? "warning" : "success");
+  const addToSchedule = async (s) => {
+    if (!manage || onSchedule.has(s.id)) return;
+    await K.linesApi.create({ supplierId: s.id, subTotal: 0, applyWht: false, applyVat: false });
+    await ctx.reload();
+  };
+  const setStatus = async (s, status) => {
+    try { await K.api.update(s.id, { status }); await ctx.reload(); }
+    catch (e) { alert(`Couldn't update “${s.name}”.\n\n${e && e.message ? e.message : ""}`); }
+  };
+  const toggleFreeze = async (s) => {
+    if (s.status === "Frozen") return setStatus(s, "Active");
+    if (window.confirm(`Freeze payments to “${s.name}”?\n\nThey stay in the register but can't be paid until reactivated${onSchedule.has(s.id) ? "; their line on the current schedule will be held" : ""}.`)) setStatus(s, "Frozen");
+  };
+  return (
+    <>
+      <div style={{ display: "grid", gap: 16, gridTemplateColumns: "repeat(auto-fit, minmax(190px, 1fr))", marginBottom: 16 }}>
+        <StatCard Icon={Coins} label="Beneficiaries" value={all.length} meta={`${all.filter((s) => s.status !== "Inactive").length} active`} tone="brand" />
+        <StatCard Icon={ClipboardCheck} label="On current schedule" value={onSchedule.size} meta="lines in the draft" tone="accent" />
+        <StatCard Icon={Landmark} label="With bank details" value={all.filter((s) => s.bankAccount).length} meta="ready for EFT" tone="success" />
+        <StatCard Icon={Wallet} label={`Paid in ${yr}`} value={ugxShort(paidThisYear)} meta={`${runs.filter((r) => String(r.scheduleDate || "").startsWith(yr)).length} processed schedule(s) · no tax`} tone="warning" />
+      </div>
+      <Banner Icon={Coins}>Operating Costs beneficiaries receive funds to run the company's daily operations — they are not paid for goods or services, so <b>no tax is applied</b>. Schedule their payments under <b>Payroll → Operating Costs Schedule Payments</b>.</Banner>
+      <Toolbar>
+        <SearchBox value={q} onChange={setQ} placeholder="Search name, purpose, contact, bank…" />
+        <Select value={cat} onChange={(e) => setCat(e.target.value)} options={[{ value: "", label: "All purposes" }, ...OPCOST_CATEGORIES.map((c) => ({ value: c, label: c }))]} style={{ width: "auto" }} />
+        <div style={{ flex: 1 }} />
+        {manage && <Btn variant="primary" onClick={() => setModal(() => (cc) => <SupplierForm ctx={cc} id={null} kind="opcost" />)}><Plus size={16} />Add beneficiary</Btn>}
+      </Toolbar>
+      <Card>
+        <DataTable
+          columns={[
+            { label: "Beneficiary", render: (s) => <div><div style={{ fontWeight: 600, color: "var(--text)" }}>{s.name}</div><div style={{ fontSize: 11.5, color: "var(--muted)" }}>{s.category || "—"}</div></div> },
+            { label: "Contact", render: (s) => <div><div>{s.contactPerson || "—"}</div><div style={{ fontSize: 11.5, color: "var(--muted)" }}>{s.phone || s.email || ""}</div></div> },
+            { label: "Bank", render: (s) => s.bankAccount ? <div><div>{s.bankName}</div><div className="mono" style={{ fontSize: 11.5, color: "var(--muted)" }}>{s.bankAccount}</div></div> : <span style={{ color: "var(--muted)" }}>—</span> },
+            { label: "Tax", render: () => <span style={{ fontSize: 12, color: "var(--muted)" }}>None</span> },
+            { label: "Status", render: (s) => <Pill tone={statusTone(s.status)}>{s.status || "Active"}</Pill> },
+            { label: "", render: (s) => (
+              <div style={{ display: "flex", gap: 6, justifyContent: "flex-end" }}>
+                <Btn size="sm" onClick={() => setModal(() => (cc) => <SupplierView ctx={cc} id={s.id} kind="opcost" />)} title="View beneficiary"><FileText size={13} /></Btn>
+                {manage && !onSchedule.has(s.id) && s.status !== "Inactive" && s.status !== "Frozen" && <Btn size="sm" variant="success" onClick={() => addToSchedule(s)} title="Add to the Operating Costs payment schedule"><Plus size={13} />Schedule</Btn>}
+                {manage && s.status !== "Inactive" && (s.status === "Frozen"
+                  ? <Btn size="sm" variant="success" onClick={() => toggleFreeze(s)} title="Reactivate — allow payments"><Check size={13} />Activate</Btn>
+                  : <Btn size="sm" variant="warning" onClick={() => toggleFreeze(s)} title="Freeze — hold payments"><Ban size={13} />Freeze</Btn>)}
+                {manage && <Btn size="sm" onClick={() => setModal(() => (cc) => <SupplierForm ctx={cc} id={s.id} kind="opcost" />)} title="Edit"><Pencil size={13} /></Btn>}
+                {manage && canDo(ctx, "deleteRecords") && <Btn size="sm" onClick={() => setModal(() => (cc) => <ConfirmDelete ctx={cc} api={K.api} id={s.id} label={s.name} cleanup={async () => { for (const l of lines.filter((x) => x.supplierId === s.id)) await K.linesApi.remove(l.id); }} />)} title="Delete"><Trash2 size={13} /></Btn>}
+              </div>
+            ) },
+          ]}
+          rows={list}
+          empty={all.length ? "No beneficiaries match your filters." : manage ? "No beneficiaries yet. Use “Add beneficiary” to add the first one." : "No beneficiaries yet."}
+        />
+      </Card>
+    </>
+  );
 }
+
+function nextSupplierId(suppliers, prefix = "SUP") {
+  const nums = (suppliers || []).map((s) => parseInt(String(s.id).replace(/\D/g, ""), 10)).filter((n) => !isNaN(n));
+  return prefix + "-" + String((nums.length ? Math.max(...nums) : 0) + 1).padStart(3, "0");
+}
+// What an Operating Costs beneficiary's funds are for.
+const OPCOST_CATEGORIES = ["Petty cash / office imprest", "Office running costs", "Utilities", "Fuel & transport", "Field operations", "Communication (airtime & data)", "Staff welfare", "Repairs & maintenance", "Other running costs"];
 
 // HR & Admin approve (issue) or reject a purchase order awaiting approval.
 async function poDecide(ctx, po, ok) {
@@ -8284,20 +8399,21 @@ function PurchaseOrderForm({ ctx, id }) {
   );
 }
 
-function SupplierForm({ ctx, id }) {
+function SupplierForm({ ctx, id, kind }) {
+  const K = SCHED_KINDS[kind || "supplier"];
   const adding = !id;
-  const existing = (ctx.store.suppliers || []).find((s) => s.id === id);
+  const existing = (ctx.store[K.list] || []).find((s) => s.id === id);
   const [f, setF] = useState(existing
     ? { whtDefault: existing.whtDefault !== false, vatDefault: existing.vatDefault !== false, ...existing }
-    : { id: nextSupplierId(ctx.store.suppliers), name: "", tin: "", category: SUPPLIER_CATEGORIES[0], contactPerson: "", phone: "", phone2: "", email: "", bankName: "", bankAccount: "", bankBranch: "", accountName: "", bankAddress: "", iban: "", swiftCode: "", address: "", whtDefault: true, vatDefault: true, status: "Active", notes: "" });
+    : { id: nextSupplierId(ctx.store[K.list], K.idPrefix), name: "", tin: "", category: K.tax ? SUPPLIER_CATEGORIES[0] : OPCOST_CATEGORIES[0], contactPerson: "", phone: "", phone2: "", email: "", bankName: "", bankAccount: "", bankBranch: "", accountName: "", bankAddress: "", iban: "", swiftCode: "", address: "", whtDefault: true, vatDefault: true, status: "Active", notes: "" });
   const set = (k) => (e) => setF({ ...f, [k]: e.target.value });
   const toggle = (k) => () => setF({ ...f, [k]: !f[k] });
   const submit = async () => {
-    if (!canDo(ctx, "manageSuppliers")) return alert("Your role doesn't allow adding or editing suppliers.");
-    if (!f.name.trim()) return alert("Supplier name is required.");
+    if (!K.canManage(ctx)) return alert(`Your role doesn't allow adding or editing ${K.many}.`);
+    if (!f.name.trim()) return alert(`${K.One} name is required.`);
     if (!String(f.phone || "").trim()) return alert("A primary contact phone number is required.");
-    const payload = { ...f, whtDefault: !!f.whtDefault, vatDefault: !!f.vatDefault };
-    if (adding) await suppliersApi.create(payload); else await suppliersApi.update(id, payload);
+    const payload = K.tax ? { ...f, whtDefault: !!f.whtDefault, vatDefault: !!f.vatDefault } : { ...f, tin: "", whtDefault: false, vatDefault: false };
+    if (adding) await K.api.create(payload); else await K.api.update(id, payload);
     await ctx.reload(); ctx.setModal(null);
   };
   const Toggle = ({ on, onClick, label, hint }) => (
@@ -8309,13 +8425,13 @@ function SupplierForm({ ctx, id }) {
     </button>
   );
   return (
-    <Modal title={adding ? "Add supplier" : "Edit supplier"} sub={adding ? "New vendor record" : f.id} onClose={() => ctx.setModal(null)}
-      footer={<><Btn onClick={() => ctx.setModal(null)}>Cancel</Btn><Btn variant="primary" onClick={submit}><Check size={15} />{adding ? "Add supplier" : "Save changes"}</Btn></>}>
+    <Modal title={adding ? `Add ${K.one}` : `Edit ${K.one}`} sub={adding ? (K.tax ? "New vendor record" : "Receives funds for day-to-day running costs — no tax applied") : f.id} onClose={() => ctx.setModal(null)}
+      footer={<><Btn onClick={() => ctx.setModal(null)}>Cancel</Btn><Btn variant="primary" onClick={submit}><Check size={15} />{adding ? `Add ${K.one}` : "Save changes"}</Btn></>}>
       <div style={formGrid}>
-        <FieldsetTitle first>Supplier</FieldsetTitle>
-        <Field label="Name" required full><Input value={f.name} onChange={set("name")} placeholder="e.g. Nsubuga Technical Supplies Ltd" /></Field>
-        <Field label="Category"><Select value={f.category} onChange={set("category")} options={SUPPLIER_CATEGORIES} /></Field>
-        <Field label="TIN"><Input value={f.tin} onChange={set("tin")} placeholder="Tax Identification No." /></Field>
+        <FieldsetTitle first>{K.One}</FieldsetTitle>
+        <Field label="Name" required full><Input value={f.name} onChange={set("name")} placeholder={K.tax ? "e.g. Nsubuga Technical Supplies Ltd" : "e.g. Head Office petty cash — Abubaker Nsubuga"} /></Field>
+        <Field label={K.tax ? "Category" : "Purpose"}><Select value={f.category} onChange={set("category")} options={K.tax ? SUPPLIER_CATEGORIES : OPCOST_CATEGORIES} /></Field>
+        {K.tax && <Field label="TIN"><Input value={f.tin} onChange={set("tin")} placeholder="Tax Identification No." /></Field>}
         <Field label="Status"><Select value={f.status} onChange={set("status")} options={SUPPLIER_STATUSES} /></Field>
         <Field label="Address"><Input value={f.address} onChange={set("address")} placeholder="Physical / postal address" /></Field>
         <FieldsetTitle>Contact</FieldsetTitle>
@@ -8327,24 +8443,25 @@ function SupplierForm({ ctx, id }) {
         <Field label="Account number"><Input value={f.bankAccount} onChange={set("bankAccount")} /></Field>
         <Field label="Bank"><Input value={f.bankName} onChange={set("bankName")} placeholder="e.g. Stanbic Bank" /></Field>
         <Field label="Branch" full><Input value={f.bankBranch} onChange={set("bankBranch")} placeholder="e.g. Garden City" /></Field>
-        <FieldsetTitle>International remittance <span style={{ fontWeight: 400, textTransform: "none", letterSpacing: 0, color: "var(--muted)" }}>— for foreign-currency suppliers; optional</span></FieldsetTitle>
+        {K.tax && <><FieldsetTitle>International remittance <span style={{ fontWeight: 400, textTransform: "none", letterSpacing: 0, color: "var(--muted)" }}>— for foreign-currency suppliers; optional</span></FieldsetTitle>
         <Field label="Account name"><Input value={f.accountName || ""} onChange={set("accountName")} placeholder="Beneficiary (defaults to supplier name)" /></Field>
         <Field label="SWIFT / BIC"><Input value={f.swiftCode || ""} onChange={set("swiftCode")} placeholder="e.g. BBMEAEAD" /></Field>
         <Field label="IBAN" full><Input value={f.iban || ""} onChange={set("iban")} placeholder="e.g. AE54 0200 0000 2009 0106 101" /></Field>
         <Field label="Bank address" full><Input value={f.bankAddress || ""} onChange={set("bankAddress")} placeholder="e.g. Bur-Dubai Branch, P.O. Box 66, Dubai, UAE" /></Field>
         <FieldsetTitle>Tax defaults</FieldsetTitle>
         <Field label="6% income withholding" hint="Default for new schedule lines"><Toggle on={f.whtDefault} onClick={toggle("whtDefault")} label={f.whtDefault ? "Applies (−6%)" : "Not applied"} hint="Deducted from payment" /></Field>
-        <Field label="18% VAT" hint="Default for new schedule lines"><Toggle on={f.vatDefault} onClick={toggle("vatDefault")} label={f.vatDefault ? "Applies (+18%)" : "Not applied"} hint="Added to payment" /></Field>
+        <Field label="18% VAT" hint="Default for new schedule lines"><Toggle on={f.vatDefault} onClick={toggle("vatDefault")} label={f.vatDefault ? "Applies (+18%)" : "Not applied"} hint="Added to payment" /></Field></>}
         <Field label="Notes" full><Textarea value={f.notes} onChange={set("notes")} /></Field>
       </div>
     </Modal>
   );
 }
 
-function SupplierView({ ctx, id }) {
-  const s = (ctx.store.suppliers || []).find((x) => x.id === id);
+function SupplierView({ ctx, id, kind }) {
+  const K = SCHED_KINDS[kind || "supplier"];
+  const s = (ctx.store[K.list] || []).find((x) => x.id === id);
   if (!s) return null;
-  const runs = (ctx.store.supplierRuns || []).filter((r) => (r.rows || []).some((row) => row.supplierId === id || row.name === s.name));
+  const runs = (ctx.store[K.runs] || []).filter((r) => (r.rows || []).some((row) => row.supplierId === id || row.name === s.name));
   const row = (label, value) => (
     <div style={{ display: "grid", gridTemplateColumns: "150px 1fr", gap: "6px 14px", fontSize: 13, padding: "5px 0", borderBottom: "1px solid var(--border)" }} className="stack-dl">
       <span style={{ color: "var(--muted)" }}>{label}</span><span style={{ color: "var(--text)", fontWeight: 500 }}>{value || <span style={{ color: "var(--muted)" }}>—</span>}</span>
@@ -8352,14 +8469,15 @@ function SupplierView({ ctx, id }) {
   );
   return (
     <Modal title={s.name} sub={`${s.id}${s.category ? " · " + s.category : ""}`} wide onClose={() => ctx.setModal(null)}
-      footer={<><Btn onClick={() => ctx.setModal(null)}>Close</Btn>{canDo(ctx, "manageSuppliers") && <Btn variant="primary" onClick={() => ctx.setModal(() => (cc) => <SupplierForm ctx={cc} id={s.id} />)}><Pencil size={15} />Edit</Btn>}</>}>
+      footer={<><Btn onClick={() => ctx.setModal(null)}>Close</Btn>{K.canManage(ctx) && <Btn variant="primary" onClick={() => ctx.setModal(() => (cc) => <SupplierForm ctx={cc} id={s.id} kind={K.id} />)}><Pencil size={15} />Edit</Btn>}</>}>
       <div style={{ display: "flex", alignItems: "center", gap: 10, marginBottom: 12 }}>
         <Pill tone={s.status === "Inactive" ? "muted" : "success"}>{s.status || "Active"}</Pill>
-        {s.whtDefault !== false && <Tag>6% WHT</Tag>}
-        {s.vatDefault !== false && <Tag>18% VAT</Tag>}
+        {K.tax && s.whtDefault !== false && <Tag>6% WHT</Tag>}
+        {K.tax && s.vatDefault !== false && <Tag>18% VAT</Tag>}
+        {!K.tax && <Tag>No tax — operating funds</Tag>}
       </div>
-      {row("TIN", s.tin)}
-      {row("Category", s.category)}
+      {K.tax && row("TIN", s.tin)}
+      {row(K.tax ? "Category" : "Purpose", s.category)}
       {row("Address", s.address)}
       {row("Contact person", s.contactPerson)}
       {row("Primary phone", s.phone)}

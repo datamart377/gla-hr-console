@@ -123,6 +123,10 @@ export const purchaseOrdersApi = makeCrud("purchase-orders");
 export const quotationsApi = makeCrud("quotations");
 export const clientsApi = makeCrud("clients");
 export const creditNotesApi = makeCrud("credit-notes");
+// Operating Costs: beneficiaries, the schedule draft and processed runs.
+export const opcostBeneficiariesApi = makeCrud("opcost-beneficiaries");
+export const opcostScheduleApi = makeCrud("opcost-schedule");
+export const opcostRunsApi = makeCrud("opcost-runs");
 // Tenancy (Administrator's personal apartments — admin-only on the server)
 export const tenancyMetaApi = makeCrud("tenancy-meta");
 export const tenancyPropertiesApi = makeCrud("tenancy-properties");

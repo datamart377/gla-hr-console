@@ -121,6 +121,9 @@ export const clientsApi = makeCrud("clients", "CLI");
 const _rawClientCreate = clientsApi.create;
 clientsApi.create = (record) => _rawClientCreate(normalizeClient(record));
 export const creditNotesApi = makeCrud("creditNotes", "CN");
+export const opcostBeneficiariesApi = makeCrud("opcostBeneficiaries", "OPC");
+export const opcostScheduleApi = makeCrud("opcostSchedule", "OPL");
+export const opcostRunsApi = makeCrud("opcostRuns", "OPR");
 // Tenancy (Administrator's personal apartments)
 export const tenancyMetaApi = makeCrud("tenancyMeta", "TM");
 export const tenancyPropertiesApi = makeCrud("tenancyProperties", "PRP");

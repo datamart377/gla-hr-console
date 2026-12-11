@@ -27,6 +27,7 @@ const PREFIXES = {
   supplier_schedule: "SL", supplier_runs: "SPR", advances: "ADV",
   stock_items: "STK", stock_movements: "MOV", stock_closings: "CLS",
   bank_approvals: "BAPP", requisitions: "REQ", quotations: "QUO", clients: "CLI", credit_notes: "CN",
+  opcost_beneficiaries: "OPC", opcost_schedule: "OPL", opcost_runs: "OPR",
   tenancy_meta: "TM", tenancy_properties: "PRP", tenancy_tenants: "TEN", tenancy_leases: "LSE",
   tenancy_payments: "PAY", tenancy_charges: "CHG", tenancy_maintenance: "MNT",
 };
@@ -67,7 +68,10 @@ export async function liveRole(roleId) {
 }
 export const permits = (role, gate) => !role || !gate || ((role[gate[0]] || {})[gate[1]] !== false);
 // Without these, a management user reads the collection like staff would.
-const READ_GATE = { payroll_runs: ["modules", "payroll"], quotations: ["modules", "quotations"], clients: ["modules", "quotations"], credit_notes: ["modules", "quotations"] };
+const READ_GATE = { payroll_runs: ["modules", "payroll"], quotations: ["modules", "quotations"], clients: ["modules", "quotations"], credit_notes: ["modules", "quotations"],
+  opcost_beneficiaries: ["modules", "opcosts"], opcost_schedule: ["modules", "opcosts"], opcost_runs: ["modules", "opcosts"] };
+// Operating Costs beneficiaries are added and edited by HR & Admin only.
+const HR_ADMIN_WRITE = new Set(["opcost_beneficiaries"]);
 // Without these, a management user writes the collection like staff would.
 const WRITE_GATE = {
   employees: ["actions", "editEmployees"],
@@ -84,6 +88,9 @@ const WRITE_GATE = {
   quotations: ["modules", "quotations"],
   clients: ["modules", "quotations"],
   credit_notes: ["modules", "quotations"],
+  opcost_beneficiaries: ["modules", "opcosts"],
+  opcost_schedule: ["modules", "opcosts"],
+  opcost_runs: ["modules", "opcosts"],
 };
 // Does this user act with management powers on `table` for `mode`?
 async function mgmtFor(req, table, mode) {
@@ -783,6 +790,7 @@ export function crudRouter(table) {
         const repeat = await findRepeatClockIn(body);
         if (repeat) return res.status(200).json({ ...repeat, duplicate: true });
       }
+      if (HR_ADMIN_WRITE.has(table) && !isHrAdmin(req)) return res.status(403).json({ error: "Only HR & Admin can add Operating Costs beneficiaries." });
       if (table === "employees") {
         const { out, problem } = restoreEmpDocs(body, null);
         if (problem) return res.status(400).json({ error: problem });
@@ -829,6 +837,7 @@ export function crudRouter(table) {
   const update = async (req, res, next) => {
     try {
       if (table === "requisitions") return updateRequisition(req, res, next);
+      if (HR_ADMIN_WRITE.has(table) && !isHrAdmin(req)) return res.status(403).json({ error: "Only HR & Admin can change Operating Costs beneficiaries." });
       let patch = req.body && typeof req.body === "object" ? { ...req.body } : {};
       delete patch.id;
       // No self-approval: only Admin may decide on their own advance or leave.
@@ -951,6 +960,7 @@ export function crudRouter(table) {
       if (table === "credit_notes") {
         if (!isHrAdmin(req)) return res.status(403).json({ error: "Only HR & Admin can delete credit notes." });
       }
+      if (HR_ADMIN_WRITE.has(table) && !isHrAdmin(req)) return res.status(403).json({ error: "Only HR & Admin can remove Operating Costs beneficiaries." });
       if (table === "requisitions") {
         const cur = await query(`SELECT doc->>'status' AS status FROM requisitions WHERE id = $1`, [req.params.id]);
         if (cur.rows.length && cur.rows[0].status === "paid") return res.status(409).json({ error: "A paid requisition is closed and kept for the record — it can't be deleted." });

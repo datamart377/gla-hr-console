@@ -132,6 +132,9 @@ const COLLECTIONS = {
   quotations: "quotations",
   clients: "clients",
   "credit-notes": "credit_notes",
+  "opcost-beneficiaries": "opcost_beneficiaries",
+  "opcost-schedule": "opcost_schedule",
+  "opcost-runs": "opcost_runs",
   // Administrator's personal tenancy module (admin-only, see crud.js)
   "tenancy-meta": "tenancy_meta",
   "tenancy-properties": "tenancy_properties",
