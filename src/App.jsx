@@ -6794,7 +6794,7 @@ function OperatingCosts({ ctx }) {
       <Card>
         <DataTable
           columns={[
-            { label: "Beneficiary", render: (s) => <div><div style={{ fontWeight: 600, color: "var(--text)" }}>{s.name}</div><div style={{ fontSize: 11.5, color: "var(--muted)" }}>{s.category || "—"}</div></div> },
+            { label: "Beneficiary", render: (s) => <div><div style={{ fontWeight: 600, color: "var(--text)", display: "flex", alignItems: "center", gap: 6, flexWrap: "wrap" }}>{s.name}{s.empId && <Tag>Staff · {s.empId}</Tag>}</div><div style={{ fontSize: 11.5, color: "var(--muted)" }}>{s.category || "—"}</div></div> },
             { label: "Contact", render: (s) => <div><div>{s.contactPerson || "—"}</div><div style={{ fontSize: 11.5, color: "var(--muted)" }}>{s.phone || s.email || ""}</div></div> },
             { label: "Bank", render: (s) => s.bankAccount ? <div><div>{s.bankName}</div><div className="mono" style={{ fontSize: 11.5, color: "var(--muted)" }}>{s.bankAccount}</div></div> : <span style={{ color: "var(--muted)" }}>—</span> },
             { label: "Tax", render: () => <span style={{ fontSize: 12, color: "var(--muted)" }}>None</span> },
@@ -8418,6 +8418,71 @@ function PurchaseOrderForm({ ctx, id }) {
   );
 }
 
+// Searchable staff picker: type a name, staff ID, job title or department and
+// pick an employee. `taken` maps employee IDs that can't be chosen to a reason.
+function StaffPicker({ employees, value, onChange, taken = {} }) {
+  const [open, setOpen] = useState(false);
+  const [q, setQ] = useState("");
+  const [hi, setHi] = useState(0);
+  const [rect, setRect] = useState(null);
+  const ref = useRef(null);
+  const listRef = useRef(null);
+  const cur = employees.find((e) => e.id === value);
+  const needle = q.trim().toLowerCase();
+  const matches = (needle ? employees.filter((e) => [fullName(e), e.id, e.jobTitle, e.department, e.phone].join(" ").toLowerCase().includes(needle)) : employees).slice(0, 200);
+  const show = () => { if (ref.current) setRect(ref.current.getBoundingClientRect()); setQ(""); setHi(Math.max(0, matches.findIndex((e) => e.id === value))); setOpen(true); };
+  const pick = (e) => { if (taken[e.id]) return; onChange(e); setOpen(false); setQ(""); if (ref.current) ref.current.blur(); };
+  useEffect(() => {
+    if (!open) return;
+    const close = (e) => { if (ref.current && ref.current.contains(e.target)) return; if (listRef.current && listRef.current.contains(e.target)) return; setOpen(false); };
+    const onScroll = (e) => { if (listRef.current && listRef.current.contains(e.target)) return; if (ref.current) setRect(ref.current.getBoundingClientRect()); };
+    document.addEventListener("mousedown", close); window.addEventListener("scroll", onScroll, true); window.addEventListener("resize", onScroll);
+    return () => { document.removeEventListener("mousedown", close); window.removeEventListener("scroll", onScroll, true); window.removeEventListener("resize", onScroll); };
+  }, [open]);
+  useEffect(() => {
+    const box = listRef.current; const el = box && box.querySelector(`[data-i="${hi}"]`);
+    if (!el) return;
+    if (el.offsetTop < box.scrollTop) box.scrollTop = el.offsetTop - 4;
+    else if (el.offsetTop + el.offsetHeight > box.scrollTop + box.clientHeight) box.scrollTop = el.offsetTop + el.offsetHeight - box.clientHeight + 4;
+  }, [hi, open]);
+  const onKey = (e) => {
+    if (!open && (e.key === "ArrowDown" || e.key === "Enter")) { e.preventDefault(); show(); return; }
+    if (e.key === "ArrowDown") { e.preventDefault(); setHi((h) => Math.min(matches.length - 1, h + 1)); }
+    else if (e.key === "ArrowUp") { e.preventDefault(); setHi((h) => Math.max(0, h - 1)); }
+    else if (e.key === "Enter") { e.preventDefault(); if (matches[hi]) pick(matches[hi]); }
+    else if (e.key === "Escape") { if (open) e.nativeEvent.stopPropagation(); setOpen(false); setQ(""); }
+    else if (e.key === "Tab") { setOpen(false); setQ(""); }
+  };
+  const below = rect ? window.innerHeight - rect.bottom > 300 : true;
+  return (
+    <div style={{ position: "relative" }}>
+      <Search size={14} style={{ position: "absolute", left: 10, top: "50%", transform: "translateY(-50%)", color: "var(--muted)", pointerEvents: "none" }} />
+      <input ref={ref} value={open ? q : (cur ? `${fullName(cur)} · ${cur.id}` : "")} placeholder={open && cur ? `${fullName(cur)} · ${cur.id}` : "Search staff by name, ID, job title…"}
+        onFocus={show} onClick={() => { if (!open) show(); }} onChange={(e) => { setQ(e.target.value); setHi(0); if (!open) setOpen(true); }} onKeyDown={onKey}
+        style={{ ...controlStyle, paddingLeft: 30, paddingRight: 26, cursor: "pointer" }} aria-label="Staff member" autoComplete="off" />
+      <ChevronDown size={14} style={{ position: "absolute", right: 9, top: "50%", transform: "translateY(-50%)", color: "var(--muted)", pointerEvents: "none" }} />
+      {open && rect && createPortal(
+        <div ref={listRef} role="listbox" style={{ position: "fixed", left: rect.left, width: Math.max(280, rect.width), ...(below ? { top: rect.bottom + 4 } : { bottom: window.innerHeight - rect.top + 4 }), maxHeight: 290, overflowY: "auto", background: "var(--bg-elevated)", border: "1px solid var(--border-strong)", borderRadius: 10, boxShadow: "var(--shadow-lg)", zIndex: 300, padding: 4 }}>
+          {matches.length === 0 && <div style={{ padding: "10px 12px", fontSize: 12.5, color: "var(--muted)" }}>No staff match “{q}”.</div>}
+          {matches.map((e, k) => {
+            const why = taken[e.id];
+            return (
+              <div key={e.id} data-i={k} role="option" aria-selected={e.id === value} aria-disabled={!!why} onMouseDown={(ev) => { ev.preventDefault(); pick(e); }} onMouseEnter={() => setHi(k)}
+                style={{ display: "flex", gap: 10, alignItems: "center", padding: "7px 10px", borderRadius: 7, cursor: why ? "not-allowed" : "pointer", opacity: why ? 0.5 : 1, background: k === hi && !why ? "var(--accent-dim)" : "transparent" }}>
+                <span style={{ flex: 1, minWidth: 0 }}>
+                  <div style={{ fontSize: 13, fontWeight: 600, color: "var(--text)", whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>{fullName(e)}</div>
+                  <div style={{ fontSize: 11.5, color: "var(--muted)", whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>{[e.jobTitle, e.department].filter(Boolean).join(" · ") || "—"}{why ? ` — ${why}` : ""}</div>
+                </span>
+                <span className="mono" style={{ fontSize: 11.5, color: "var(--brand)", fontWeight: 700 }}>{e.id}</span>
+                {e.id === value && <Check size={13} style={{ color: "var(--success)" }} />}
+              </div>
+            );
+          })}
+        </div>, document.body)}
+    </div>
+  );
+}
+
 function SupplierForm({ ctx, id, kind }) {
   const K = SCHED_KINDS[kind || "supplier"];
   const adding = !id;
@@ -8427,11 +8492,29 @@ function SupplierForm({ ctx, id, kind }) {
     : { id: nextSupplierId(ctx.store[K.list], K.idPrefix), name: "", tin: "", category: K.tax ? SUPPLIER_CATEGORIES[0] : OPCOST_CATEGORIES[0], contactPerson: "", phone: "", phone2: "", email: "", bankName: "", bankAccount: "", bankBranch: "", accountName: "", bankAddress: "", iban: "", swiftCode: "", address: "", whtDefault: true, vatDefault: true, status: "Active", notes: "" });
   const set = (k) => (e) => setF({ ...f, [k]: e.target.value });
   const toggle = (k) => () => setF({ ...f, [k]: !f[k] });
+  // Operating Costs beneficiaries can be an existing staff member (details are
+  // copied from the employee record and stay editable) or someone else.
+  const staffMode = !K.tax;
+  const [fromStaff, setFromStaff] = useState(staffMode && (adding || !!(existing && existing.empId)));
+  const staffList = staffMode ? (ctx.store.employees || []).filter((e) => !isExited(e) || e.id === f.empId).slice().sort((a, b) => fullName(a).localeCompare(fullName(b))) : [];
+  const taken = {};
+  if (staffMode) (ctx.store[K.list] || []).forEach((b) => { if (b.empId && b.id !== f.id) taken[b.empId] = `already a beneficiary (${b.id})`; });
+  const STAFF_KEYS = ["name", "contactPerson", "phone", "phone2", "email", "address", "bankName", "bankAccount", "bankBranch", "accountName"];
+  const pickStaff = (e) => setF((s) => ({ ...s, empId: e.id, name: fullName(e), contactPerson: fullName(e), accountName: fullName(e),
+    phone: e.phone || "", phone2: e.phone2 || "", email: e.email || "", address: e.address || "", bankName: e.bankName || "", bankAccount: e.bankAccount || "", bankBranch: e.bankBranch || "" }));
+  const chooseMode = (staff) => {
+    if (staff === fromStaff) return;
+    setFromStaff(staff);
+    // Switching away from a picked staff member clears the copied details.
+    if (!staff && f.empId) setF((s) => { const n = { ...s, empId: "" }; STAFF_KEYS.forEach((k) => { n[k] = ""; }); return n; });
+  };
   const submit = async () => {
     if (!K.canManage(ctx)) return alert(`Your role doesn't allow adding or editing ${K.many}.`);
+    if (staffMode && fromStaff && !f.empId) return alert("Choose the staff member, or switch to “Someone else”.");
+    if (staffMode && f.empId && taken[f.empId]) return alert(`This staff member is ${taken[f.empId]}.`);
     if (!f.name.trim()) return alert(`${K.One} name is required.`);
     if (!String(f.phone || "").trim()) return alert("A primary contact phone number is required.");
-    const payload = K.tax ? { ...f, whtDefault: !!f.whtDefault, vatDefault: !!f.vatDefault } : { ...f, tin: "", whtDefault: false, vatDefault: false };
+    const payload = K.tax ? { ...f, whtDefault: !!f.whtDefault, vatDefault: !!f.vatDefault } : { ...f, empId: fromStaff ? (f.empId || "") : "", tin: "", whtDefault: false, vatDefault: false };
     if (adding) await K.api.create(payload); else await K.api.update(id, payload);
     await ctx.reload(); ctx.setModal(null);
   };
@@ -8448,6 +8531,20 @@ function SupplierForm({ ctx, id, kind }) {
       footer={<><Btn onClick={() => ctx.setModal(null)}>Cancel</Btn><Btn variant="primary" onClick={submit}><Check size={15} />{adding ? `Add ${K.one}` : "Save changes"}</Btn></>}>
       <div style={formGrid}>
         <FieldsetTitle first>{K.One}</FieldsetTitle>
+        {staffMode && <Field label="Beneficiary is" full>
+          <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 6, padding: 4, borderRadius: 10, border: "1px solid var(--border)", background: "var(--bg-elevated)" }}>
+            {[[true, "An existing staff member", Users], [false, "Someone else", UserPlus]].map(([v, label, Ico]) => (
+              <button key={label} type="button" onClick={() => chooseMode(v)} aria-pressed={fromStaff === v}
+                style={{ display: "flex", alignItems: "center", justifyContent: "center", gap: 7, padding: "8px 10px", borderRadius: 7, border: "none", cursor: "pointer", fontSize: 13, fontWeight: 600,
+                  background: fromStaff === v ? "var(--brand)" : "transparent", color: fromStaff === v ? "#fff" : "var(--text-2)" }}>
+                <Ico size={14} />{label}
+              </button>
+            ))}
+          </div>
+        </Field>}
+        {staffMode && fromStaff && <Field label="Staff member" required full hint="Name, phone, email, address and bank details are copied from the employee record — you can still edit them below.">
+          <StaffPicker employees={staffList} value={f.empId || ""} onChange={pickStaff} taken={taken} />
+        </Field>}
         <Field label="Name" required full><Input value={f.name} onChange={set("name")} placeholder={K.tax ? "e.g. Nsubuga Technical Supplies Ltd" : "e.g. Head Office petty cash — Abubaker Nsubuga"} /></Field>
         <Field label={K.tax ? "Category" : "Purpose"}><Select value={f.category} onChange={set("category")} options={K.tax ? SUPPLIER_CATEGORIES : OPCOST_CATEGORIES} /></Field>
         {K.tax && <Field label="TIN"><Input value={f.tin} onChange={set("tin")} placeholder="Tax Identification No." /></Field>}
@@ -8494,7 +8591,9 @@ function SupplierView({ ctx, id, kind }) {
         {K.tax && s.whtDefault !== false && <Tag>6% WHT</Tag>}
         {K.tax && s.vatDefault !== false && <Tag>18% VAT</Tag>}
         {!K.tax && <Tag>No tax — operating funds</Tag>}
+        {!K.tax && s.empId && <Tag>Staff · {s.empId}</Tag>}
       </div>
+      {!K.tax && s.empId && row("Staff member", (() => { const e = ctx.empById(s.empId); return e ? `${fullName(e)} · ${s.empId}${e.jobTitle ? " · " + e.jobTitle : ""}` : s.empId; })())}
       {K.tax && row("TIN", s.tin)}
       {row(K.tax ? "Category" : "Purpose", s.category)}
       {row("Address", s.address)}
