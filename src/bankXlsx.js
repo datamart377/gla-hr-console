@@ -6,18 +6,45 @@
    Shared by the live Monthly Salary Ledger and processed payroll runs.
    ------------------------------------------------------------------------- */
 import ExcelJS from "exceljs";
-import { COMPANY, SIGNATORIES, signatureFor, isSigImage, titleEyebrow } from "./reportConstants.js";
+import { COMPANY, SIGNATORIES, signatureFor, isSigImage, titleEyebrow, sigContactLines, signatoryFor } from "./reportConstants.js";
 
 // Signature/stamp image for a signer (explicit, else by name; never pending).
 const sigImg = (x) => (!x || x.pending) ? null : (isSigImage(x.signature) ? x.signature : (signatureFor(x.name) || signatureFor(x.signedText)));
-// Place a signature image over a signature column (0-based col), starting at the
-// top of the padding row `topRowNo` (1-based) so it sits just over the rule.
-function placeSig(wb, ws, img, col0, topRowNo, height = 62) {
+// Natural width/height of a PNG or JPEG data URL (so a signature is never squashed).
+function imgSize(b64, ext) {
+  try {
+    const bin = atob(b64.slice(0, 40000));
+    const u = (i) => bin.charCodeAt(i) & 0xff;
+    if (ext === "png") return { w: (u(16) << 24 | u(17) << 16 | u(18) << 8 | u(19)) >>> 0, h: (u(20) << 24 | u(21) << 16 | u(22) << 8 | u(23)) >>> 0 };
+    for (let i = 2; i < bin.length - 9;) {
+      if (u(i) !== 0xff) { i++; continue; }
+      const m = u(i + 1);
+      if (m >= 0xc0 && m <= 0xcf && m !== 0xc4 && m !== 0xc8 && m !== 0xcc) return { h: u(i + 5) << 8 | u(i + 6), w: u(i + 7) << 8 | u(i + 8) };
+      i += 2 + (u(i + 2) << 8 | u(i + 3));
+    }
+  } catch (e) { /* fall through */ }
+  return null;
+}
+// Place a signature image centred over a signature column block (0-based first
+// column `col0`, `span` columns wide), starting at the top of the padding row
+// `topRowNo` (1-based) so it sits just over the rule. Keeps the image's own
+// proportions and never runs wider than the block.
+function placeSig(wb, ws, img, col0, topRowNo, height = 62, span = 2, center = true) {
   try {
     const m = /^data:image\/(png|jpe?g);base64,(.+)$/i.exec(img || "");
     if (!m) return;
-    const id = wb.addImage({ base64: m[2], extension: /png/i.test(m[1]) ? "png" : "jpeg" });
-    ws.addImage(id, { tl: { col: col0 + 0.3, row: topRowNo - 1 + 0.1 }, ext: { width: Math.round(height * 1.8), height }, editAs: "oneCell" });
+    const ext = /png/i.test(m[1]) ? "png" : "jpeg";
+    const size = imgSize(m[2], ext);
+    const ratio = size && size.w && size.h ? size.w / size.h : 1.8;
+    const colPx = (i) => Math.round(((ws.columns && ws.columns[i] && ws.columns[i].width) || 9) * 7 + 5);
+    const blockPx = Array.from({ length: span }, (_, k) => colPx(col0 + k)).reduce((a, b) => a + b, 0);
+    let h = height, w = h * ratio;
+    if (w > blockPx - 8) { w = blockPx - 8; h = w / ratio; }
+    // Left edge in pixels from the block start -> column + pixel offset (EMU).
+    let left = center ? (blockPx - w) / 2 : 6, col = col0;
+    while (col < col0 + span - 1 && left >= colPx(col)) { left -= colPx(col); col++; }
+    const id = wb.addImage({ base64: m[2], extension: ext });
+    ws.addImage(id, { tl: { nativeCol: col, nativeColOff: Math.round(left * 9525), nativeRow: topRowNo - 1, nativeRowOff: Math.round(Math.max(0, height - h) * 9525) }, ext: { width: Math.round(w), height: Math.round(h) }, editAs: "oneCell" });
   } catch (e) { /* never block the export */ }
 }
 import { GLA_HEADER, GLA_HEADER_RATIO } from "./header.js";
@@ -122,7 +149,8 @@ export async function downloadBankReportXlsx({ title = "Staff Bank Payment Sched
     `Total net payable: UGX ${total.toLocaleString("en-US")}`,
   ];
   if (Array.isArray(signatories) && signatories.length) {
-    const a = !!signatories[0]?.signedText, b = !!signatories[1]?.signedText;
+    const isSigned = (x) => !!(x && (x.signed || x.signedText));
+    const a = isSigned(signatories[0]), b = isSigned(signatories[1]);
     const status = a && b ? "AUTHORIZED FOR THE BANK" : a ? "CERTIFIED — awaiting Managing Director authorization" : "DRAFT — awaiting signatures";
     metaLines.push(`Status: ${status}`);
   }
@@ -183,24 +211,38 @@ export async function downloadBankReportXlsx({ title = "Staff Bank Payment Sched
     above: x.signedText || x.pending || "",
     signed: !!x.signedText,
     meta: x.signedMeta || "",
+    // Mobile / Email under the name, as on the PDF (never for a pending slot).
+    contacts: x.pending ? [] : sigContactLines(x.contact || x.email ? x : (signatoryFor(x.name) || (x.signedText ? null : x))),
   }));
   const twoCol = (vals) => {
+    // Each signatory gets half the sheet (columns A–C and D–F), so long email
+    // lines are never clipped.
     const row = ws.addRow([vals[0] || "", "", "", vals[1] || "", "", ""]);
-    merge(row.number, 1, 2); merge(row.number, 4, 5); return row;
+    merge(row.number, 1, 3); merge(row.number, 4, 6); return row;
   };
   let padNo = 0;
-  if (s.some((x) => x.img)) { const pad = ws.addRow([]); pad.height = 44; padNo = pad.number; }
+  if (s.some((x) => x.img)) { const pad = ws.addRow([]); pad.height = 54; padNo = pad.number; }
   const aboveRow = twoCol([s[0]?.img ? "" : s[0]?.above, s[1]?.img ? "" : s[1]?.above]);
   [1, 4].forEach((c) => { const sg = s[c === 1 ? 0 : 1] || {}; aboveRow.getCell(c).font = fnt({ italic: true, bold: sg.signed, size: sg.signed ? 13 : 10, color: { argb: sg.signed ? GREEN : MUTED } }); aboveRow.getCell(c).alignment = { horizontal: "center", vertical: "bottom" }; });
-  aboveRow.height = 22;
-  const lineRow = twoCol(["", ""]);
-  (s[1] ? [1, 2, 4, 5] : [1, 2]).forEach((c) => { lineRow.getCell(c).border = { top: { style: "thin", color: { argb: INK } } }; });
-  s.forEach((x, i) => { if (x.img && i < 2 && padNo) placeSig(wb, ws, x.img, i === 0 ? 0 : 3, padNo, 66); });
+  // Signature images rest directly on the rule; the text row only opens up for
+  // a typed e-signature or a "Pending signature" note.
+  aboveRow.height = s.slice(0, 2).some((x) => !x.img && x.above) ? 22 : 4;
+  // A centred signature rule under each signatory (separate lines, like the PDF).
+  const RULE_TXT = "_".repeat(40);
+  const lineRow = twoCol([s[0] ? RULE_TXT : "", s[1] ? RULE_TXT : ""]);
+  [1, 4].forEach((c) => { lineRow.getCell(c).font = fnt({ size: 9, color: { argb: "FFB8BEC8" } }); lineRow.getCell(c).alignment = { horizontal: "center", vertical: "bottom" }; });
+  lineRow.height = 12;
+  s.forEach((x, i) => { if (x.img && i < 2 && padNo) placeSig(wb, ws, x.img, i === 0 ? 0 : 3, padNo, 70, 3); });
   const labelRow = twoCol([s[0]?.label, s[1]?.label]);
   [1, 4].forEach((c) => { labelRow.getCell(c).font = fnt({ bold: true, size: 10.5, color: { argb: INK } }); labelRow.getCell(c).alignment = { horizontal: "center", vertical: "top" }; });
   if (s.some((x) => x.sub)) {
     const subRow = twoCol([s[0]?.sub, s[1]?.sub]);
     [1, 4].forEach((c) => { subRow.getCell(c).font = fnt({ bold: true, size: 9, color: { argb: "FF5A3A2A" } }); subRow.getCell(c).alignment = { horizontal: "center" }; });
+  }
+  const nContacts = Math.max(0, ...s.slice(0, 2).map((x) => x.contacts.length));
+  for (let k = 0; k < nContacts; k++) {
+    const cRow = twoCol([s[0]?.contacts[k] || "", s[1]?.contacts[k] || ""]);
+    [1, 4].forEach((c) => { cRow.getCell(c).font = fnt({ size: 9, color: { argb: BODY } }); cRow.getCell(c).alignment = { horizontal: "center" }; });
   }
   if (s.some((x) => x.meta)) {
     const metaRow = twoCol([s[0]?.meta, s[1]?.meta]);
@@ -303,7 +345,7 @@ export async function downloadScheduleXlsx({ title, eyebrow = "REPORT", subtitle
     nameRow.getCell(1).font = fnt({ bold: true, size: 10.5, color: { argb: INK } });
     nameRow.getCell(4).font = fnt({ bold: true, size: 10.5, color: { argb: INK } });
     (s[1] ? [1, 2, 4, 5] : [1, 2]).forEach((c) => { if (c <= N) nameRow.getCell(c).border = { top: { style: "thin", color: { argb: INK } } }; });
-    s.slice(0, 2).forEach((x, i) => { const im = sigImg(x); if (im && padNo) placeSig(wb, ws, im, i === 0 ? 0 : 3, padNo, 64); });
+    s.slice(0, 2).forEach((x, i) => { const im = sigImg(x); if (im && padNo) placeSig(wb, ws, im, i === 0 ? 0 : 3, padNo, 64, 2, false); });
     if (s.some((x) => x && x.title)) {
       const titleRow = ws.addRow([s[0]?.title || "", "", "", s[1]?.title || ""]);
       titleRow.getCell(1).font = fnt({ bold: true, size: 9, color: { argb: "FF5A3A2A" } });

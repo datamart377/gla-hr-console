@@ -16,7 +16,7 @@ import {
   HandCoins,
 } from "lucide-react";
 import { downloadReportPdf, downloadDocumentPdf, downloadRequisitionVoucherPdf, downloadPurchaseOrderPdf, downloadQuotationPdf, downloadCreditNotePdf, downloadServiceCertificatePdf, downloadRentReceiptPdf, downloadTenantStatementPdf, downloadRentRollPdf } from "./reportLazy.js";
-import { COMPANY, SIGNATORIES, PAYROLL_SIGNATORIES, ALL_SIGNATORIES, setReportCompany, setReportSignatories, setReportStaffContacts, signatureFor, isSigImage, samePerson, sigContactLines, quoteSignatures } from "./reportConstants.js";
+import { COMPANY, SIGNATORIES, PAYROLL_SIGNATORIES, ALL_SIGNATORIES, setReportCompany, setReportSignatories, setReportStaffContacts, signatureFor, signatoryFor, isSigImage, samePerson, sigContactLines, quoteSignatures } from "./reportConstants.js";
 import { downloadBankReportXlsx, downloadScheduleXlsx } from "./bankXlsxLazy.js";
 import { GLA_LOGOTYPE, GLA_MARK, GLA_MARK_BG } from "./header.js";
 import {
@@ -6135,11 +6135,18 @@ function expectedBankSigner(label) {
   const md = /managing/i.test(label);
   return PAYROLL_SIGNATORIES.find((s) => md ? /managing\s+director/i.test(s.title || "") : /engineer/i.test(s.title || "")) || null;
 }
+// Each slot prints its approved signatory's signature (and stamp), name, title,
+// mobile and email — Abu-Baker Nsubuga (Director of Engineering) and Dr. Kimuli
+// Ismail (Managing Director) by default — like the Personal Report. Once signed
+// in Bank sign-off, the digital-signature date and code are added beneath.
 function bankSignatories(rec) {
   const mk = (sig, label) => {
-    if (sig) return { name: sig.name, title: label, signedText: sig.name, signedMeta: `Digitally signed ${fmtDate(sig.at)} · ${sig.code}` };
-    const exp = expectedBankSigner(label);
-    return { name: exp ? exp.name : "____________________", title: label, pending: "Pending signature" };
+    const meta = sig ? `Digitally signed ${fmtDate(sig.at)} · ${sig.code}` : "";
+    const who = sig ? signatoryFor(sig.name) : expectedBankSigner(label);
+    if (who) return { name: who.name, title: who.title || label, contact: who.contact, email: who.email, signature: isSigImage(who.signature) ? who.signature : "", signed: !!sig, signedMeta: meta };
+    // Signed by someone who isn't an approved signatory: their typed e-signature.
+    if (sig) return { name: sig.name, title: label, signedText: sig.name, signed: true, signedMeta: meta };
+    return { name: "____________________", title: label, pending: "Pending signature" };
   };
   return [mk(rec && rec.engineer, "Director of Engineering"), mk(rec && rec.md, "Managing Director")];
 }
