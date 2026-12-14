@@ -55,6 +55,7 @@ const ORANGE = argb("B08070");    // logo clay accent
 const INK = argb("10131A");
 const BODY = argb("464E58");
 const MUTED = argb("8C949D");
+const BLACK = argb("000000");   // table contents print in black
 const ZEBRA = argb("F7F3F0");     // warm alternate-row tint
 const RULE = argb("D6DCE2");
 const GRID = argb("9BA1A8");      // full cell borders for the boxed table section
@@ -173,7 +174,7 @@ export async function downloadBankReportXlsx({ title = "Staff Bank Payment Sched
     const rr = ws.addRow([row.no ?? i + 1, row.name || "", row.account || "", row.bank || "", row.branch || "", Number(row.net) || 0]);
     const zebra = i % 2 === 1;
     rr.eachCell((cell, col) => {
-      cell.font = fnt({ color: { argb: INK } });
+      cell.font = fnt({ color: { argb: BLACK } });
       cell.alignment = { horizontal: col === 1 ? "center" : col === 6 ? "right" : "left" };
       cell.border = boxBorder();
       if (zebra) cell.fill = solid(ZEBRA);
@@ -315,7 +316,7 @@ export async function downloadScheduleXlsx({ title, eyebrow = "REPORT", subtitle
     if (wrapLines > 1) rr.height = 15 * wrapLines;
     rr.eachCell((cell, col) => {
       const c = columns[col - 1];
-      cell.font = fnt({ color: { argb: INK } });
+      cell.font = fnt({ color: { argb: BLACK } });
       cell.alignment = { horizontal: c.align || (c.money ? "right" : col === 1 ? "center" : "left"), ...(c.wrap ? { wrapText: true, vertical: "top" } : {}) };
       cell.border = boxBorder();
       if (zebra) cell.fill = solid(ZEBRA);

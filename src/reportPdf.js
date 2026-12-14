@@ -30,6 +30,7 @@ function newDoc(opts) { return registerPdfFonts(new jsPDF(opts)); }
 const INK = [16, 24, 33];        // near-black headings
 const BODY = [70, 78, 88];       // grey body text
 const MUTED = [140, 148, 157];   // captions / footer
+const TABLE_TEXT = [0, 0, 0];     // table contents print in black
 const BRAND = [90, 58, 42];      // deep brown (from the logo)
 const ORANGE = [176, 128, 112];  // logo clay accent (#B08070)
 const RULE = [214, 220, 226];    // hairlines
@@ -303,7 +304,7 @@ function runTable(doc, { head, body, startY, guard, columnStyles }) {
     body,
     startY,
     margin: { left: MARGIN, right: MARGIN, top: CONT_TOP, bottom: 42 },
-    styles: { font: FONT, fontSize: 8.8, cellPadding: 4.5, textColor: BODY, lineColor: RULE, lineWidth: 0.5, overflow: "linebreak", valign: "middle" },
+    styles: { font: FONT, fontSize: 8.8, cellPadding: 4.5, textColor: TABLE_TEXT, lineColor: RULE, lineWidth: 0.5, overflow: "linebreak", valign: "middle" },
     headStyles: { fillColor: BRAND, textColor: [255, 255, 255], fontStyle: "bold", fontSize: 8.6, cellPadding: 5 },
     alternateRowStyles: { fillColor: ZEBRA },
     columnStyles: columnStyles || {},
