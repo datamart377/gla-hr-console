@@ -6,7 +6,7 @@ import bcrypt from "bcryptjs";
 import { body } from "express-validator";
 import { query } from "../db.js";
 import { config } from "../config.js";
-import { signToken, requireAuth, EXITED_MSG } from "../middleware/auth.js";
+import { signToken, requireAuth, EXITED_MSG, MAX_SESSION_DAYS } from "../middleware/auth.js";
 import { validate } from "../middleware/validate.js";
 import { sendResetMail } from "../email.js";
 import { passwordProblem, isWeakPassword } from "../passwordPolicy.js";
@@ -161,9 +161,15 @@ const keptSignedIn = (u) => !!(u && (u.rm || (u.exp && u.iat && u.exp - u.iat > 
 router.post("/refresh", requireAuth, async (req, res, next) => {
   try {
     if (!keptSignedIn(req.user)) return res.status(400).json({ error: "Only sessions kept signed in on a device are renewed." });
+    // Never renew past the absolute limit since the password was entered.
+    const signedInAt = Number(req.user.at || req.user.iat) || 0;
+    if (Date.now() / 1000 - signedInAt > MAX_SESSION_DAYS * 24 * 3600) return res.status(400).json({ error: "This device needs to sign in again.", code: "SESSION_MAX_AGE" });
     const { rows } = await query(`SELECT id, email, name, role, emp_id, token_epoch FROM users WHERE id = $1`, [req.user.sub]);
     if (!rows.length) return res.status(401).json({ error: "This account no longer exists. Please sign in again." });
-    res.json({ token: signToken(rows[0], { remember: true }) });
+    // The renewed token can't outlive the absolute limit either.
+    const left = Math.floor(signedInAt + MAX_SESSION_DAYS * 24 * 3600 - Date.now() / 1000);
+    const life = Math.max(60, Math.min(left, 30 * 24 * 3600));
+    res.json({ token: signToken(rows[0], { remember: true, at: signedInAt, expiresIn: life }) });
   } catch (e) { next(e); }
 });
 

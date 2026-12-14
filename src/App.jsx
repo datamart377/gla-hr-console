@@ -516,11 +516,17 @@ export default function App() {
   }, []);
 
   // Inactivity auto-logout: warn one minute before, sign out after IDLE_MS of no activity.
-  // Devices kept signed in ("Keep me signed in on this device") are not signed
+  // Phones kept signed in ("Keep me signed in on this device") are not signed
   // out for inactivity — staff clock in on their own phones through the day.
+  // Staff accounts kept signed in on a computer aren't either. Admin, HR and
+  // Finance on a computer always are: they reach payroll and personal data,
+  // often on shared office machines.
   useEffect(() => {
     if (!auth) return;
-    if (isLive && authApi.remembered && authApi.remembered()) return;
+    const kept = isLive && authApi.remembered && authApi.remembered();
+    const touchDevice = typeof window !== "undefined" && window.matchMedia && window.matchMedia("(pointer: coarse)").matches;
+    const privileged = ["admin", "hr", "finance"].includes(auth.role);
+    if (kept && (touchDevice || !privileged)) return;
     const IDLE_MS = (typeof window !== "undefined" && window.__IHRSM_IDLE_MS__) || 30 * 60 * 1000;
     const WARN_MS = Math.min(60 * 1000, IDLE_MS / 2);
     let idleT, warnT;
@@ -2675,10 +2681,11 @@ function ReqDetail({ ctx, r, onClose }) {
       const mime = (meta.match(/data:([^;]+)/) || [])[1] || d.type || "application/octet-stream";
       const bin = atob(b64); const u8 = new Uint8Array(bin.length);
       for (let i = 0; i < bin.length; i++) u8[i] = bin.charCodeAt(i);
+      if (safeViewType(mime) !== mime) { const a = document.createElement("a"); a.href = URL.createObjectURL(new Blob([u8], { type: "application/octet-stream" })); a.download = d.name || "attachment"; document.body.appendChild(a); a.click(); setTimeout(() => { URL.revokeObjectURL(a.href); a.remove(); }, 1000); return; }
       const url = URL.createObjectURL(new Blob([u8], { type: mime }));
       window.open(url, "_blank", "noopener");
       setTimeout(() => URL.revokeObjectURL(url), 60000);
-    } catch { window.open(d.dataUrl, "_blank", "noopener"); }
+    } catch { /* never navigate to a raw data: URL */ }
   };
   const act = async (status, extra = {}) => {
     setBusy(true);
@@ -6341,8 +6348,11 @@ function SupplierPaymentAdvice({ ctx, run, row, kind }) {
   const printAdvice = () => {
     const w = window.open("", "_blank", "width=760,height=980");
     if (!w) { alert("Please allow pop-ups to print the payment advice."); return; }
-    const row2 = (l, v, c) => `<tr><td style="padding:7px 0;color:#555;border-bottom:1px solid #eee">${l}</td><td style="padding:7px 0;text-align:right;font-weight:600;border-bottom:1px solid #eee;color:${c || "#111"}">${v}</td></tr>`;
-    w.document.write(`<!doctype html><html><head><meta charset="utf-8"><title>Payment Advice — ${row.name}</title>
+    // Every value from a record is HTML-escaped so a name or address can never
+    // inject markup or script into the print window.
+    const esc = (v) => String(v == null ? "" : v).replace(/[&<>"']/g, (ch) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[ch]));
+    const row2 = (l, v, c) => `<tr><td style="padding:7px 0;color:#555;border-bottom:1px solid #eee">${esc(l)}</td><td style="padding:7px 0;text-align:right;font-weight:600;border-bottom:1px solid #eee;color:${c || "#111"}">${esc(v)}</td></tr>`;
+    w.document.write(`<!doctype html><html><head><meta charset="utf-8"><title>Payment Advice — ${esc(row.name)}</title>
       <style>body{font-family:'Source Sans 3','Segoe UI','Helvetica Neue',Arial,sans-serif;color:#111;margin:36px;max-width:640px}
       .hd{background:#10131a;color:#fff;padding:16px 18px;border-radius:10px}
       .hd h1{font-size:17px;margin:0;font-weight:800}.hd .a{font-size:11px;color:#bcc3cf;margin-top:3px}
@@ -6351,8 +6361,8 @@ function SupplierPaymentAdvice({ ctx, run, row, kind }) {
       .box{margin-top:14px;border:1px solid #ddd;border-radius:10px;padding:14px 16px}
       .amt td{font-family:'Courier New',monospace}.net{border-top:2px solid #111;font-weight:800;font-size:15px}
       .sig{margin-top:84px;display:flex;gap:40px}.sig>div{flex:1;border-top:1px solid #999;padding-top:6px;font-size:12px;text-align:center;position:relative}.sig img{position:absolute;left:50%;bottom:calc(100% - 8px);transform:translateX(-50%);height:68px}
-      @media print{body{margin:14mm}}</style></head><body onload="window.print()">
-      <div class="hd"><h1>${company.name || "Global Link Associates Ltd"}</h1><div class="a">${company.address || ""}</div><div class="e">${K.adviceTitle} · Remittance</div></div>
+      @media print{body{margin:14mm}}</style></head><body>
+      <div class="hd"><h1>${esc(company.name || "Global Link Associates Ltd")}</h1><div class="a">${esc(company.address || "")}</div><div class="e">${esc(K.adviceTitle)} · Remittance</div></div>
       <table>
         ${row2(K.One, row.name)}${K.tax ? row2("TIN", row.tin || "—") : ""}
         ${row2("Payment date", fmtDate(run.scheduleDate))}${row2("Reference", run.id)}
@@ -6364,9 +6374,11 @@ function SupplierPaymentAdvice({ ctx, run, row, kind }) {
         ${K.tax ? row2("18% VAT (incl.)", row.applyVat ? fmtN(row.vat) : "n/a", "#555") : ""}
         <tr class="net"><td style="padding-top:9px">NET PAID</td><td style="padding-top:9px;text-align:right;font-family:'Courier New',monospace;color:#1b7a43">UGX ${fmtN(row.net)}</td></tr>
       </table></div>
-      <div class="sig">${(PAYROLL_SIGNATORIES || []).map((s) => `<div>${isSigImage(s.signature) ? `<img src="${s.signature}" alt="">` : ""}<b>${s.name}</b>${s.title ? `<br><span style="font-size:11px;font-weight:700;color:#5a3a2a">${s.title}</span>` : ""}${sigContactLines(s).map((l) => `<br><span style="font-size:11px">${l}</span>`).join("")}</div>`).join("") || "<div>Approved Signatory</div>"}</div>
+      <div class="sig">${(PAYROLL_SIGNATORIES || []).map((s) => `<div>${isSigImage(s.signature) ? `<img src="${s.signature}" alt="">` : ""}<b>${esc(s.name)}</b>${s.title ? `<br><span style="font-size:11px;font-weight:700;color:#5a3a2a">${esc(s.title)}</span>` : ""}${sigContactLines(s).map((l) => `<br><span style="font-size:11px">${esc(l)}</span>`).join("")}</div>`).join("") || "<div>Approved Signatory</div>"}</div>
       </body></html>`);
     w.document.close(); w.focus();
+    // Print from here (an inline handler in the page would be blocked by the security policy).
+    setTimeout(() => { try { w.print(); } catch { /* window closed */ } }, 400);
   };
   return (
     <Modal title={K.adviceTitle} sub={`${row.name} · ${fmtDate(run.scheduleDate)}`} onClose={() => ctx.setModal(null)}
@@ -9218,6 +9230,10 @@ function StaffFile({ ctx, id, onBack, backLabel = "Employees" }) {
 // kept on the row as { name, size, type, dataUrl }. Viewing/downloading uses
 // openStoredDoc. List views carry metadata only (stored: true); the server puts
 // the bytes back on save, so an untouched attachment is never lost.
+// Attachments open in the browser only when they are a PDF or a photo; any
+// other type is downloaded instead, so a file can never run inside the app.
+const INLINE_VIEW_TYPES = new Set(["application/pdf", "image/png", "image/jpeg", "image/jpg", "image/gif", "image/webp", "image/bmp"]);
+const safeViewType = (mime) => (INLINE_VIEW_TYPES.has(String(mime || "").toLowerCase()) ? mime : "application/octet-stream");
 const MAX_STAFF_DOC_MB = 5;
 const isDocValue = (d) => !!(d && typeof d === "object" && d.name);
 const docSizeLabel = (n) => (n >= 1048576 ? `${(n / 1048576).toFixed(1)} MB` : `${Math.max(1, Math.round((n || 0) / 1024))} KB`);
@@ -9228,6 +9244,7 @@ function openStoredDoc(d) {
     const mime = (meta.match(/data:([^;]+)/) || [])[1] || d.type || "application/octet-stream";
     const bin = atob(b64); const u8 = new Uint8Array(bin.length);
     for (let i = 0; i < bin.length; i++) u8[i] = bin.charCodeAt(i);
+    if (safeViewType(mime) !== mime) { const a = document.createElement("a"); a.href = URL.createObjectURL(new Blob([u8], { type: "application/octet-stream" })); a.download = d.name || "document"; document.body.appendChild(a); a.click(); setTimeout(() => { URL.revokeObjectURL(a.href); a.remove(); }, 1000); return true; }
     const url = URL.createObjectURL(new Blob([u8], { type: mime }));
     // No "noopener" here: with it window.open always returns null, so a blocked
     // pop-up couldn't be told apart. The opener link is cut straight after.
@@ -9235,7 +9252,7 @@ function openStoredDoc(d) {
     if (w) { try { w.opener = null; } catch { /* ignore */ } }
     else { const a = document.createElement("a"); a.href = url; a.download = d.name || "document"; document.body.appendChild(a); a.click(); a.remove(); }
     setTimeout(() => URL.revokeObjectURL(url), 60000);
-  } catch { window.open(d.dataUrl, "_blank", "noopener"); }
+  } catch { return false; }
   return true;
 }
 function RepeaterFile({ value, onChange }) {

@@ -10,9 +10,13 @@ import { onBadToken } from "../security/ids.js";
 // device" token (marked rm:1) so it can be renewed and keeps its lifetime when
 // the password is changed; `expiresIn` overrides the lifetime explicitly.
 export const REMEMBER_EXPIRES = process.env.JWT_REMEMBER_EXPIRES || "30d";
-export function signToken(user, { expiresIn, remember = false } = {}) {
+// A kept-signed-in device is renewed while in use, but never beyond this many
+// days after the password was last entered on it — then it signs in again.
+export const MAX_SESSION_DAYS = Number(process.env.MAX_SESSION_DAYS) || 90;
+// `at` = when the password was entered (seconds); renewals carry it forward.
+export function signToken(user, { expiresIn, remember = false, at } = {}) {
   return jwt.sign(
-    { sub: user.id, email: user.email, role: user.role, empId: user.emp_id, name: user.name, te: user.token_epoch || 0, ...(remember ? { rm: 1 } : {}) },
+    { sub: user.id, email: user.email, role: user.role, empId: user.emp_id, name: user.name, te: user.token_epoch || 0, at: at || Math.floor(Date.now() / 1000), ...(remember ? { rm: 1 } : {}) },
     config.jwt.secret,
     { expiresIn: expiresIn || (remember ? REMEMBER_EXPIRES : config.jwt.expiresIn) },
   );

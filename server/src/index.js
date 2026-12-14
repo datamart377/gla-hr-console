@@ -37,9 +37,30 @@ const app = express();
 
 // ---- Security & platform middleware ----
 app.set("trust proxy", 1);
-// CSP disabled so the bundled single-page app (inline styles, data: images)
-// renders when served from this same service; other helmet protections stay on.
-app.use(helmet({ contentSecurityPolicy: false }));
+// Content-Security-Policy: scripts only from this site (no inline or third-
+// party scripts), so injected content can't run code or read a saved sign-in.
+// Allowed extras: Google Fonts, the two map-tile providers, and data:/blob:
+// for signatures, attachments and generated PDFs / spreadsheets.
+app.use(helmet({
+  contentSecurityPolicy: {
+    useDefaults: false,
+    directives: {
+      defaultSrc: ["'self'"],
+      scriptSrc: ["'self'"],
+      styleSrc: ["'self'", "'unsafe-inline'", "https://fonts.googleapis.com"],
+      fontSrc: ["'self'", "data:", "https://fonts.gstatic.com"],
+      imgSrc: ["'self'", "data:", "blob:", "https://*.basemap.cartocdn.com", "https://server.arcgisonline.com"],
+      connectSrc: ["'self'"],
+      mediaSrc: ["'self'", "data:", "blob:"],
+      frameSrc: ["'self'", "blob:", "data:"],
+      workerSrc: ["'self'", "blob:"],
+      objectSrc: ["'none'"],
+      baseUri: ["'self'"],
+      formAction: ["'self'"],
+      frameAncestors: ["'self'"],
+    },
+  },
+}));
 // Gzip responses (API JSON + the on-demand JS/CSS chunks) — a big win on slow
 // mobile connections where every kilobyte counts.
 app.use(compression());
@@ -89,6 +110,7 @@ app.use("/api", limiter("api", 600, { error: "Too many requests — please slow 
 app.use("/api/auth/login", limiter("sign-in", 20, { error: "Too many sign-in attempts — please wait a few minutes." }, (req) => `${ipKey(req)}|${bodyEmail(req)}`));
 app.use("/api/auth/login", limiter("sign-in-network", 120, { error: "Too many sign-in attempts from your network — please wait a few minutes." }, ipKey));
 // Limit password-reset requests (per address + account) to blunt email flooding.
+app.use("/api/auth/refresh", limiter("session-renew", 60, { error: "Too many requests — please wait a few minutes." }, ipKey));
 app.use("/api/auth/forgot-password", limiter("password-reset", 5, { error: "Too many reset requests — please wait a few minutes." }, (req) => `${ipKey(req)}|${bodyEmail(req)}`));
 
 // API answers are live data: never let a browser, phone or proxy cache them.

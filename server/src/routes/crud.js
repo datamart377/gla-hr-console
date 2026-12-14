@@ -431,6 +431,42 @@ function canSuperviseRec(rec, empId, isSup) {
   return !!isSup;
 }
 const pick = (o, keys) => Object.fromEntries(keys.filter((k) => k in o).map((k) => [k, o[k]]));
+// Uploaded files (stored inline as data: URLs) are limited to document and
+// photo types. Web pages, SVG, scripts and XML are refused so an attachment
+// can never run code when it is opened.
+const SAFE_UPLOAD_TYPES = new Set([
+  "image/png", "image/jpeg", "image/jpg", "image/gif", "image/webp", "image/heic", "image/heif", "image/bmp",
+  "application/pdf", "text/csv", "text/plain", "application/octet-stream", "application/zip",
+  "application/msword", "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+  "application/vnd.ms-excel", "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+  "application/vnd.ms-powerpoint", "application/vnd.openxmlformats-officedocument.presentationml.presentation",
+]);
+const MAX_REQ_DOC_BYTES = 8 * 1024 * 1024;
+function uploadProblem(name, dataUrl, maxBytes) {
+  const m = /^data:([\w.+-]+\/[\w.+-]+);base64,/.exec(String(dataUrl || ""));
+  if (!m) return `"${name}" is not a valid file upload.`;
+  if (!SAFE_UPLOAD_TYPES.has(m[1].toLowerCase())) return `"${name}" can't be attached — use an image, PDF, Word, Excel or CSV file.`;
+  if (dataUrl.length > maxBytes * 1.4) return `"${name}" is too large — attachments must be ${Math.round(maxBytes / 1048576)} MB or less.`;
+  return null;
+}
+// Requisition attachments: validated uploads; a document sent back without its
+// bytes (list views drop them) keeps the bytes already stored.
+function cleanReqDocs(list, existing) {
+  const pool = new Map((Array.isArray(existing) ? existing : []).filter((d) => d && d.dataUrl).map((d) => [`${d.name}|${Number(d.size) || 0}`, d]));
+  let problem = null;
+  const docs = (Array.isArray(list) ? list : []).slice(0, 12).filter((d) => d && typeof d === "object").map((d) => {
+    const meta = { name: String(d.name || "file").slice(0, 200), size: Number(d.size) || 0, type: String(d.type || "").slice(0, 100) };
+    if (typeof d.dataUrl === "string" && d.dataUrl) {
+      const bad = uploadProblem(meta.name, d.dataUrl, MAX_REQ_DOC_BYTES);
+      if (bad) { problem = problem || bad; return null; }
+      return { ...meta, dataUrl: d.dataUrl };
+    }
+    const kept = pool.get(`${meta.name}|${meta.size}`);
+    return kept ? { ...meta, dataUrl: kept.dataUrl } : null;
+  }).filter(Boolean);
+  return { docs, problem };
+}
+
 // Drop inline file bytes (dataUrl) from a requisition's documents for list views,
 // keeping only the metadata needed to show "N files" and the file names.
 const stripReqDocs = (r) => (Array.isArray(r.documents) && r.documents.length)
@@ -476,8 +512,8 @@ function restoreEmpDocs(patch, existing) {
   const out = mapEmpDocs(patch, (d) => {
     const meta = { name: String(d.name).slice(0, 200), size: Number(d.size) || 0, type: String(d.type || "").slice(0, 100) };
     if (typeof d.dataUrl === "string" && d.dataUrl) {
-      if (!/^data:[\w.+-]+\/[\w.+-]+;base64,/.test(d.dataUrl)) { problem = `"${meta.name}" is not a valid file upload.`; return meta; }
-      if (d.dataUrl.length > MAX_EMP_DOC_BYTES * 1.4) { problem = `"${meta.name}" is too large — documents must be 5 MB or less.`; return meta; }
+      const bad = uploadProblem(meta.name, d.dataUrl, MAX_EMP_DOC_BYTES);
+      if (bad) { problem = bad.replace(/attachments must be \d+ MB/, "documents must be 5 MB"); return meta; }
       return { ...meta, dataUrl: d.dataUrl };
     }
     const kept = pool.get(`${meta.name}|${meta.size}`);
@@ -570,6 +606,8 @@ async function createRequisition(req, res, next) {
     const financeDirect = req.user.role === "finance";
     const status = body.status === "draft" ? "draft" : (financeDirect ? "pending_admin" : "pending_supervisor");
     const requesterName = body.requesterName || `${e.firstName || ""} ${e.lastName || ""}`.trim();
+    const reqDocs = cleanReqDocs(body.documents, []);
+    if (reqDocs.problem) return res.status(400).json({ error: reqDocs.problem });
     const doc = {
       requesterId: empId,                 // forced to the authenticated user
       requesterName,
@@ -580,7 +618,7 @@ async function createRequisition(req, res, next) {
       narrative: body.narrative || "",
       currency: body.currency || "UGX",
       lineItems: Array.isArray(body.lineItems) ? body.lineItems.map((li) => ({ description: li.description || "", qty: Number(li.qty) || 0, rate: Number(li.rate) || 0 })) : [],
-      documents: Array.isArray(body.documents) ? body.documents.slice(0, 12).map((d) => ({ name: String(d.name || "file"), size: Number(d.size) || 0, type: String(d.type || ""), dataUrl: typeof d.dataUrl === "string" ? d.dataUrl : "" })) : [],
+      documents: reqDocs.docs,
       supervisorIds: [],                  // first approval is by any Finance Officer (not a named pool)
       route: financeDirect ? "finance_direct" : "finance_first",
       originalAmount: (Array.isArray(body.lineItems) ? body.lineItems : []).reduce((a, li) => a + (Number(li.qty) || 0) * (Number(li.rate) || 0), 0),
@@ -615,7 +653,12 @@ async function updateRequisition(req, res, next) {
     const canFin = role === "finance" && !owner;
     const target = body.status;
     const note = String(body.note || (body.rejection && body.rejection.reason) || "").trim().slice(0, 1000);
-    const editable = (b) => pick(b, ["subject", "narrative", "location", "lineItems", "documents", "currency"]);
+    let docProblem = null;
+    const editable = (b) => {
+      const out = pick(b, ["subject", "narrative", "location", "lineItems", "documents", "currency"]);
+      if ("documents" in out) { const c = cleanReqDocs(out.documents, rec.documents); out.documents = c.docs; docProblem = c.problem; }
+      return out;
+    };
     const hist = (action, n, extra = {}) => [...(rec.history || []), { at: now, by: empId, byName: name, role: roleLabel, action, note: n != null ? n : (action === "submitted" ? "" : note), ...extra }];
     const reqdTotal = (rec.lineItems || []).reduce((a, li) => a + (Number(li.qty) || 0) * (Number(li.rate) || 0), 0);
     const parseAmt = (v) => { const x = Number(v); return Number.isFinite(x) && x >= 0 ? Math.round(x) : null; };
@@ -694,6 +737,7 @@ async function updateRequisition(req, res, next) {
     }
     if (patch && notice) patch.notices = [...(Array.isArray(rec.notices) ? rec.notices : []), { at: now, ...notice }];
     if (!patch) return res.status(403).json({ error: "You can't make that change to this requisition." });
+    if (docProblem) return res.status(400).json({ error: docProblem });
     const merged = { ...rec, ...patch };
     const { id: _omit, ...doc } = merged;
     const out = await query(`UPDATE requisitions SET doc = $2::jsonb, updated_at = now() WHERE id = $1 RETURNING id, doc`, [req.params.id, JSON.stringify(doc)]);
