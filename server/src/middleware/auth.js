@@ -6,12 +6,15 @@ import { onBadToken } from "../security/ids.js";
 
 // `te` (token epoch) pins the token to the user's current session generation.
 // Bumping users.token_epoch (an admin "revoke") invalidates every token issued
-// before the bump. `expiresIn` overrides the default lifetime (e.g. remember-me).
-export function signToken(user, { expiresIn } = {}) {
+// before the bump. `remember` issues a long-lived "keep me signed in on this
+// device" token (marked rm:1) so it can be renewed and keeps its lifetime when
+// the password is changed; `expiresIn` overrides the lifetime explicitly.
+export const REMEMBER_EXPIRES = process.env.JWT_REMEMBER_EXPIRES || "30d";
+export function signToken(user, { expiresIn, remember = false } = {}) {
   return jwt.sign(
-    { sub: user.id, email: user.email, role: user.role, empId: user.emp_id, name: user.name, te: user.token_epoch || 0 },
+    { sub: user.id, email: user.email, role: user.role, empId: user.emp_id, name: user.name, te: user.token_epoch || 0, ...(remember ? { rm: 1 } : {}) },
     config.jwt.secret,
-    { expiresIn: expiresIn || config.jwt.expiresIn },
+    { expiresIn: expiresIn || (remember ? REMEMBER_EXPIRES : config.jwt.expiresIn) },
   );
 }
 

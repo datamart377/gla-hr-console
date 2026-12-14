@@ -86,6 +86,14 @@ export const authApi = {
   },
   me: () => request("GET", "/api/auth/me"),
   logout: () => setToken(null),
+  // True when this device was kept signed in ("Keep me signed in on this device").
+  remembered: () => { try { return !!localStorage.getItem(TOKEN_KEY) && !sessionStorage.getItem(TOKEN_KEY); } catch { return false; } },
+  // Renew a kept-signed-in session so a phone in use never reaches the 30-day expiry.
+  refresh: async () => {
+    const out = await request("POST", "/api/auth/refresh");
+    if (out && out.token && getToken()) setToken(out.token, true);
+    return out;
+  },
   token: getToken,
   expiresAt: tokenExpiry,
   forgotPassword: (email) => request("POST", "/api/auth/forgot-password", { email }),

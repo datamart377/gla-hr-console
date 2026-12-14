@@ -439,25 +439,42 @@ export default function App() {
     setGeofences(settings && settings.geofences); // use the sites saved in Settings (falls back to defaults)
     setStore({ employees, leave, attendance, appraisals, stockItems, stockMovements, stockClosings, ledgerColumns, payrollRuns, suppliers, supplierSchedule, supplierRuns, advances, bankApprovals, requisitions, purchaseOrders, quotations, clients, creditNotes, opcostBeneficiaries, opcostSchedule, opcostRuns, settings });
   };
-  useEffect(() => {
-    (async () => {
-      if (isLive) {
-        // Live mode: protected API — restore a saved session if a token exists,
-        // otherwise show the sign-in screen without loading (which would 401).
-        try {
-          if (authApi.token && authApi.token()) {
-            const u = await authApi.me();
-            setAuth({ empId: u.empId, role: u.role, mustChangePassword: !!u.mustChangePassword });
-            if (!u.mustChangePassword) await reload();
-          }
-        } catch { try { authApi.logout && authApi.logout(); } catch { /* ignore */ } }
-        setLoading(false);
-      } else {
-        await reload();
-        setLoading(false);
+  // Start-up. Live mode restores a saved session if a token exists, otherwise
+  // shows the sign-in screen. The saved session is only dropped when the server
+  // says it has ended (a 401 — httpClient clears it). A weak signal, a timeout
+  // or the server waking up never signs anyone out: the app retries, then
+  // offers "Try again" with the session kept.
+  const [bootError, setBootError] = useState("");
+  const hasToken = () => !!(authApi.token && authApi.token());
+  // Renew a kept-signed-in session (at most every 12 hours) so phones in use stay signed in.
+  const renewSession = () => {
+    if (!isLive || !authApi.refresh || !authApi.remembered || !authApi.remembered()) return;
+    const exp = authApi.expiresAt && authApi.expiresAt();
+    if (exp && exp - Date.now() > 30 * 24 * 3600 * 1000 - 12 * 3600 * 1000) return; // renewed recently
+    authApi.refresh().catch(() => {});
+  };
+  const boot = async () => {
+    setBootError(""); setLoading(true);
+    if (!isLive) { await reload(); setLoading(false); return; }
+    if (!hasToken()) { setLoading(false); return; }
+    let u = null;
+    for (const wait of [0, 1500, 4000, 8000]) {
+      if (wait) await new Promise((r) => setTimeout(r, wait));
+      if (!hasToken()) break;                  // the server ended the session (401)
+      try { u = await authApi.me(); break; } catch { /* network / server busy — retry */ }
+    }
+    if (!hasToken()) { setLoading(false); return; } // → sign-in screen with the reason
+    if (!u) { setBootError("Couldn't reach IHRSM. Check your internet connection and try again — you're still signed in."); setLoading(false); return; }
+    setAuth({ empId: u.empId, role: u.role, mustChangePassword: !!u.mustChangePassword });
+    if (!u.mustChangePassword) {
+      try { await reload(); } catch {
+        if (hasToken()) { setBootError("Couldn't load your data. Check your internet connection and try again — you're still signed in."); setLoading(false); return; }
       }
-    })();
-  }, []);
+      renewSession();
+    }
+    setLoading(false);
+  };
+  useEffect(() => { boot(); }, []);
 
   // A new day starts fresh. The app fixes "today" when it loads and keeps the
   // lists it fetched, so a phone left with the app open overnight would show
@@ -467,6 +484,8 @@ export default function App() {
   // Coming back after 10+ minutes on the same day refreshes the data.
   const modalRef = useRef(null);
   modalRef.current = modal;
+  const renewRef = useRef(() => {});
+  renewRef.current = renewSession;
   useEffect(() => {
     let hiddenAt = 0;
     const signedIn = () => !isLive || !!(authApi.token && authApi.token());
@@ -474,7 +493,7 @@ export default function App() {
     const onShow = () => {
       if (document.visibilityState === "hidden") { hiddenAt = Date.now(); return; }
       if (rolloverReload()) return;
-      if (hiddenAt && Date.now() - hiddenAt > 10 * 60 * 1000 && signedIn() && !modalRef.current) { hiddenAt = 0; reload().catch(() => {}); }
+      if (hiddenAt && Date.now() - hiddenAt > 10 * 60 * 1000 && signedIn() && !modalRef.current) { hiddenAt = 0; reload().catch(() => {}); renewRef.current(); }
     };
     const timer = setInterval(() => { if (document.visibilityState === "visible" && !modalRef.current) rolloverReload(); }, 60 * 1000);
     document.addEventListener("visibilitychange", onShow);
@@ -497,8 +516,11 @@ export default function App() {
   }, []);
 
   // Inactivity auto-logout: warn one minute before, sign out after IDLE_MS of no activity.
+  // Devices kept signed in ("Keep me signed in on this device") are not signed
+  // out for inactivity — staff clock in on their own phones through the day.
   useEffect(() => {
     if (!auth) return;
+    if (isLive && authApi.remembered && authApi.remembered()) return;
     const IDLE_MS = (typeof window !== "undefined" && window.__IHRSM_IDLE_MS__) || 30 * 60 * 1000;
     const WARN_MS = Math.min(60 * 1000, IDLE_MS / 2);
     let idleT, warnT;
@@ -553,6 +575,16 @@ export default function App() {
 
   let content;
   if (loading) content = <div style={{ padding: 40, color: "var(--muted)" }}>Loading…</div>;
+  else if (bootError) content = (
+    <div style={{ minHeight: "100vh", display: "grid", placeItems: "center", padding: 24 }}>
+      <div style={{ maxWidth: 380, width: "100%", background: "var(--bg-elevated)", border: "1px solid var(--border)", borderRadius: 16, padding: "26px 24px", textAlign: "center", boxShadow: "var(--shadow-lg)" }}>
+        <div style={{ fontSize: 17, fontWeight: 700, color: "var(--text)", marginBottom: 8 }}>No connection</div>
+        <div style={{ fontSize: 13.5, color: "var(--text-2)", lineHeight: 1.5, marginBottom: 18 }}>{bootError}</div>
+        <Btn variant="primary" onClick={boot} style={{ width: "100%", justifyContent: "center" }}>Try again</Btn>
+        <button type="button" onClick={() => { signOut(""); setBootError(""); }} style={{ marginTop: 12, background: "none", border: "none", color: "var(--muted)", fontSize: 12.5, cursor: "pointer", textDecoration: "underline" }}>Sign in as someone else</button>
+      </div>
+    </div>
+  );
   else if (!auth) content = <Login employees={store.employees} live={isLive} authenticate={authenticate} notice={sessionNotice} />;
   else if (auth.mustChangePassword) content = <ForcePasswordChange email={auth.email} knownPassword={lastPwRef.current} onSignOut={() => { lastPwRef.current = ""; signOut(""); }}
     onDone={async () => { lastPwRef.current = ""; await reload(); setAuth((a) => ({ ...a, mustChangePassword: false })); }} />;
@@ -1950,7 +1982,7 @@ function Login({ employees, live, authenticate, notice }) {
                 </div></Field>
                 <label style={{ display: "flex", alignItems: "center", gap: 8, fontSize: 12.5, color: "var(--text-2)", cursor: "pointer", userSelect: "none" }}>
                   <input type="checkbox" checked={remember} onChange={(e) => setRemember(e.target.checked)} style={{ width: 15, height: 15, accentColor: "#b05e38", cursor: "pointer" }} />
-                  Keep me signed in on this device
+                  <span>Keep me signed in on this device <span style={{ color: "var(--muted)" }}>— untick on a shared computer</span></span>
                 </label>
                 {err && <div style={{ fontSize: 12, color: "var(--danger)", background: "var(--danger-dim)", padding: "8px 11px", borderRadius: 8 }}>{err}</div>}
                 {info && <div style={{ fontSize: 12, color: "var(--success)", background: "var(--success-dim, #e9f7ef)", padding: "8px 11px", borderRadius: 8 }}>{info}</div>}

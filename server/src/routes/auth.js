@@ -56,7 +56,7 @@ router.post(
           return res.status(403).json({ error: EXITED_MSG, code: "ACCOUNT_DEACTIVATED" });
         }
       }
-      const token = signToken(user, { expiresIn: remember ? (process.env.JWT_REMEMBER_EXPIRES || "30d") : config.jwt.expiresIn });
+      const token = signToken(user, { remember });
       // A default / weak password must be replaced before the account can be used.
       const mustChange = !!user.must_change_password || isWeakPassword(password, user.email);
       await query(`UPDATE users SET last_login_at = now(), must_change_password = $2 WHERE id = $1`, [user.id, mustChange]);
@@ -151,6 +151,22 @@ router.get("/me", requireAuth, async (req, res, next) => {
   } catch (e) { next(e); }
 });
 
+// POST /api/auth/refresh — renews a "keep me signed in" token, so a phone that
+// is used keeps its session instead of being signed out when the 30 days run
+// out. The token must still be valid (requireAuth checks expiry, revocation and
+// employment status); sessions not kept signed in are not extended.
+// Tokens issued before the rm mark existed count as kept signed in when they
+// were issued for longer than a day.
+const keptSignedIn = (u) => !!(u && (u.rm || (u.exp && u.iat && u.exp - u.iat > 24 * 3600)));
+router.post("/refresh", requireAuth, async (req, res, next) => {
+  try {
+    if (!keptSignedIn(req.user)) return res.status(400).json({ error: "Only sessions kept signed in on a device are renewed." });
+    const { rows } = await query(`SELECT id, email, name, role, emp_id, token_epoch FROM users WHERE id = $1`, [req.user.sub]);
+    if (!rows.length) return res.status(401).json({ error: "This account no longer exists. Please sign in again." });
+    res.json({ token: signToken(rows[0], { remember: true }) });
+  } catch (e) { next(e); }
+});
+
 // POST /api/auth/change-password { currentPassword, newPassword } — the signed-in
 // user sets a new password. Ends their other sessions and returns a fresh token.
 router.post(
@@ -180,7 +196,8 @@ router.post(
       await query(`UPDATE password_resets SET used_at = now() WHERE user_id = $1 AND used_at IS NULL`, [user.id]);
       const u = upd.rows[0];
       record("password_changed", "info", req, { summary: `${u.email} changed their password` }).catch(() => {});
-      res.json({ ok: true, token: signToken(u), user: { id: u.id, email: u.email, name: u.name, role: u.role, empId: u.emp_id, mustChangePassword: false } });
+      // A device kept signed in stays kept signed in after the password change.
+      res.json({ ok: true, token: signToken(u, { remember: keptSignedIn(req.user) }), user: { id: u.id, email: u.email, name: u.name, role: u.role, empId: u.emp_id, mustChangePassword: false } });
     } catch (e) { next(e); }
   },
 );
