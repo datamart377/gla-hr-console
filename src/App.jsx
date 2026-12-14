@@ -2599,6 +2599,11 @@ function ReqDetail({ ctx, r, onClose }) {
   const [busy, setBusy] = useState(false);
   const [rejecting, setRejecting] = useState(false);
   const [note, setNote] = useState("");
+  // The comment box lives in the dialog footer, always in view beside the
+  // buttons. Approving/rejecting without one points the user straight to it.
+  const noteRef = useRef(null);
+  const [noteErr, setNoteErr] = useState("");
+  const needNote = (msg) => { setNoteErr(msg); if (noteRef.current) noteRef.current.focus(); };
   // Closing as paid records where the money came from.
   const [paying, setPaying] = useState(false);
   const [fundSource, setFundSource] = useState("");
@@ -2653,7 +2658,7 @@ function ReqDetail({ ctx, r, onClose }) {
   };
   const origAmount = r.originalAmount != null ? Number(r.originalAmount) : total;
   const approve = () => {
-    if (!note.trim()) return alert(canL2 && amtNum !== total ? "Add a comment giving the reason for changing the amount." : "Add a comment — it is required to approve a requisition.");
+    if (!note.trim()) return needNote(canL2 && amtNum !== total ? "Add a comment giving the reason for changing the amount." : "Add a comment — it is required to approve.");
     act(canL2 ? "approved" : "pending_admin", canL2 ? { approvedAmount: amtNum } : {});
   };
   const markPaid = () => {
@@ -2663,7 +2668,7 @@ function ReqDetail({ ctx, r, onClose }) {
       act("paid", { sourceOfFunds: fundSource, fundsReference: fundRef.trim() });
     }
   };
-  const reject = () => { if (!note.trim()) return alert("Add a comment giving the reason for rejecting."); act("rejected"); };
+  const reject = () => { if (!note.trim()) return needNote("Add a comment giving the reason for rejecting."); act("rejected"); };
   const diTh = { fontFamily: "var(--font-mono)", fontSize: 10, letterSpacing: ".04em", textTransform: "uppercase", color: "var(--text-2)", fontWeight: 600, padding: "8px 12px", textAlign: "left", borderBottom: "1px solid var(--border)", background: "var(--surface)" };
   const diTd = { padding: "9px 12px", borderBottom: "1px solid var(--border)", fontSize: 12.5 };
   const greenBtn = { background: "var(--success)", color: "#fff", borderColor: "var(--success)" };
@@ -2671,9 +2676,24 @@ function ReqDetail({ ctx, r, onClose }) {
   return (
     <Modal wide title={r.subject || "Requisition"} sub={`${r.id} · raised ${reqDate(r.createdAt)}`} onClose={onClose}
       footer={canAct ? (
-        rejecting
-          ? <><Btn onClick={() => setRejecting(false)}>Back</Btn><Btn disabled={busy || !note.trim()} onClick={reject} style={redBtn}><X size={15} />Confirm rejection</Btn></>
-          : <><Btn onClick={() => setRejecting(true)} style={redBtn}><X size={15} />Reject</Btn><Btn disabled={busy || !note.trim()} title={note.trim() ? "" : "Add a comment first"} onClick={approve} style={greenBtn}><Check size={15} />{canL2 ? (amtNum !== total ? "Approve (amount changed)" : "Approve (final)") : "Approve — send to HR & Admin"}</Btn></>
+        <div style={{ flex: 1, minWidth: 0, display: "flex", flexDirection: "column", gap: 10 }}>
+          <div>
+            <div style={{ fontSize: 12, fontWeight: 600, color: "var(--text)", marginBottom: 5 }}>
+              {rejecting ? "Comment — reason for rejection" : canL2 && amtNum !== total ? "Comment — reason for changing the amount" : "Comment"} <span style={{ color: "var(--danger)" }}>*</span>
+              <span style={{ fontWeight: 400, color: "var(--muted)" }}> — required; visible to the initiator and every approver</span>
+            </div>
+            <textarea ref={noteRef} value={note} rows={2} aria-label="Comment" aria-invalid={!!noteErr}
+              onChange={(e) => { setNote(e.target.value); if (noteErr) setNoteErr(""); }}
+              placeholder={rejecting ? "Explain why this is being rejected" : canL2 && amtNum !== total ? "Why is the amount being changed?" : "Add your approval comment"}
+              style={{ ...controlStyle, minHeight: 48, resize: "vertical", ...(noteErr ? { border: "1px solid var(--danger)", boxShadow: "0 0 0 3px var(--danger-dim)" } : {}) }} />
+            {noteErr && <div role="alert" style={{ fontSize: 12, color: "var(--danger)", marginTop: 4, fontWeight: 600 }}>{noteErr}</div>}
+          </div>
+          <div style={{ display: "flex", gap: 10, justifyContent: "flex-end", flexWrap: "wrap" }}>
+            {rejecting
+              ? <><Btn onClick={() => { setRejecting(false); setNoteErr(""); }}>Back</Btn><Btn disabled={busy} onClick={reject} style={redBtn}><X size={15} />{busy ? "Saving…" : "Confirm rejection"}</Btn></>
+              : <><Btn onClick={() => { setRejecting(true); setNoteErr(""); }} style={redBtn}><X size={15} />Reject</Btn><Btn disabled={busy} onClick={approve} style={greenBtn}><Check size={15} />{busy ? "Saving…" : canL2 ? (amtNum !== total ? "Approve (amount changed)" : "Approve (final)") : "Approve — send to HR & Admin"}</Btn></>}
+          </div>
+        </div>
       ) : (
         paying
           ? <><Btn onClick={() => setPaying(false)}>Back</Btn><Btn disabled={busy || !fundSource} variant="primary" onClick={markPaid} style={greenBtn}><Check size={15} />Confirm paid</Btn></>
@@ -2758,8 +2778,6 @@ function ReqDetail({ ctx, r, onClose }) {
           {r.status === "paid" && r.payment && (r.payment.source || r.payment.byName) && (
             <ReqInfo label="Payment" value={<span>Paid <b>{ugx(r.payment.amount != null ? r.payment.amount : payable)}</b> {r.payment.at ? reqDateTime(r.payment.at) : ""}{r.payment.byName ? ` by ${r.payment.byName}${r.payment.role ? ` (${r.payment.role})` : ""}` : ""}{r.payment.source ? <> · Source of funds: <b>{r.payment.source}</b>{r.payment.reference ? ` (${r.payment.reference})` : ""}</> : ""}</span>} />
           )}
-          {rejecting && <Field label="Comment — reason for rejection" required hint="Required. Visible to the initiator and every approver; it can't be edited afterwards."><textarea value={note} onChange={(e) => setNote(e.target.value)} rows={2} style={{ ...controlStyle, minHeight: 60 }} placeholder="Explain why this is being rejected" /></Field>}
-          {canAct && !rejecting && <Field label={canL2 && amtNum !== total ? "Comment — reason for changing the amount" : "Comment"} required hint="Required to approve. Visible to the initiator and every approver; it can't be edited afterwards."><textarea value={note} onChange={(e) => setNote(e.target.value)} rows={2} style={{ ...controlStyle, minHeight: 56 }} placeholder={canL2 && amtNum !== total ? "Why is the amount being changed?" : "Add your approval comment"} /></Field>}
           {(r.history || []).length > 0 && (
             <div>
               <div style={{ fontSize: 11, letterSpacing: ".06em", textTransform: "uppercase", color: "var(--muted)", fontWeight: 600, marginBottom: 8 }}>Activity</div>
