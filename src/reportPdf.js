@@ -31,6 +31,8 @@ const INK = [16, 24, 33];        // near-black headings
 const BODY = [70, 78, 88];       // grey body text
 const MUTED = [140, 148, 157];   // captions / footer
 const TABLE_TEXT = [0, 0, 0];     // table contents print in black
+// The few symbols the Medium face lacks (✓, →, ≤, ‰ …) fall back to Regular.
+const MEDIUM_MISSING = /[\u2010-\u2017\u201B\u2021\u2023\u2030\u2031\u2035\u2116\u2190\u2192\u2264\u2265\u2713]/;
 const BRAND = [90, 58, 42];      // deep brown (from the logo)
 const ORANGE = [176, 128, 112];  // logo clay accent (#B08070)
 const RULE = [214, 220, 226];    // hairlines
@@ -308,11 +310,14 @@ function runTable(doc, { head, body, startY, guard, columnStyles }) {
     headStyles: { fillColor: BRAND, textColor: [255, 255, 255], fontStyle: "bold", fontSize: 8.6, cellPadding: 5 },
     alternateRowStyles: { fillColor: ZEBRA },
     columnStyles: columnStyles || {},
-    // Totals rows ("TOTAL NET PAYABLE", "TOTALS", "TOTAL (payable)" …) print in bold.
+    // Table contents print in black Medium (500) so they read solid black on
+    // paper, not grey; totals rows ("TOTAL NET PAYABLE", "TOTALS" …) in bold.
     didParseCell: (data) => {
       if (data.section !== "body") return;
       const row = data.row && data.row.raw;
-      if (Array.isArray(row) && row.some((c) => /^\s*TOTAL/i.test(String(c && typeof c === "object" ? c.content : c ?? "")))) data.cell.styles.fontStyle = "bold";
+      const txt = (c) => String(c && typeof c === "object" ? c.content : c ?? "");
+      if (Array.isArray(row) && row.some((c) => /^\s*TOTAL/i.test(txt(c)))) { data.cell.styles.fontStyle = "bold"; return; }
+      if (data.cell.styles.fontStyle === "normal" && !MEDIUM_MISSING.test(txt(data.cell.raw))) data.cell.styles.fontStyle = "medium";
     },
     didDrawPage: (data) => guard(doc, data.pageNumber),
   });
