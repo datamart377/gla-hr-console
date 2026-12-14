@@ -2662,12 +2662,15 @@ function ReqDetail({ ctx, r, onClose }) {
     if (canL2 && amtNum !== total && !note.trim()) return needNote("Add a comment giving the reason for changing the amount.");
     act(canL2 ? "approved" : "pending_admin", canL2 ? { approvedAmount: amtNum } : {});
   };
+  // The payment fields sit in the dialog footer, always in view beside
+  // "Confirm paid"; a missing field is highlighted and focused, not a dead button.
+  const fundRef0 = useRef(null), fundRef1 = useRef(null);
+  const [payErr, setPayErr] = useState({});
   const markPaid = () => {
-    if (!fundSource) return alert("Select the source of funds for this payment.");
-    if (fundSource === "Other" && !fundRef.trim()) return alert("Describe the source of funds.");
-    if (window.confirm(`Mark “${r.subject || r.id}” as paid and closed?\n\nThis records that the ${ugx(payable)} payment was disbursed from: ${fundSource}${fundRef.trim() ? ` (${fundRef.trim()})` : ""}, and closes the requisition as a completed payment.`)) {
-      act("paid", { sourceOfFunds: fundSource, fundsReference: fundRef.trim() });
-    }
+    if (!fundSource) { setPayErr({ source: "Select the source of funds for this payment." }); if (fundRef0.current) fundRef0.current.focus(); return; }
+    if (fundSource === "Other" && !fundRef.trim()) { setPayErr({ ref: "Describe the source of funds." }); if (fundRef1.current) fundRef1.current.focus(); return; }
+    setPayErr({});
+    act("paid", { sourceOfFunds: fundSource, fundsReference: fundRef.trim() });
   };
   const reject = () => { if (!note.trim()) return needNote("Add a comment giving the reason for rejecting."); act("rejected"); };
   const diTh = { fontFamily: "var(--font-mono)", fontSize: 10, letterSpacing: ".04em", textTransform: "uppercase", color: "var(--text-2)", fontWeight: 600, padding: "8px 12px", textAlign: "left", borderBottom: "1px solid var(--border)", background: "var(--surface)" };
@@ -2699,7 +2702,33 @@ function ReqDetail({ ctx, r, onClose }) {
         </div>
       ) : (
         paying
-          ? <><Btn onClick={() => setPaying(false)}>Back</Btn><Btn disabled={busy || !fundSource} variant="primary" onClick={markPaid} style={greenBtn}><Check size={15} />Confirm paid</Btn></>
+          ? <div style={{ flex: 1, minWidth: 0, display: "flex", flexDirection: "column", gap: 10 }}>
+              <div style={{ fontWeight: 700, fontSize: 13 }}>Close as paid — {ugx(payable)}</div>
+              <div style={{ display: "grid", gridTemplateColumns: isMobile ? "1fr" : "minmax(0,1fr) minmax(0,1.4fr)", gap: 12 }}>
+                <div>
+                  <div style={{ fontSize: 12, fontWeight: 600, marginBottom: 5 }}>Source of funds <span style={{ color: "var(--danger)" }}>*</span></div>
+                  <select ref={fundRef0} value={fundSource} aria-label="Source of funds" aria-invalid={!!payErr.source}
+                    onChange={(e) => { setFundSource(e.target.value); setPayErr({}); }}
+                    style={{ ...controlStyle, ...(payErr.source ? { border: "1px solid var(--danger)", boxShadow: "0 0 0 3px var(--danger-dim)" } : {}) }}>
+                    <option value="">— select source —</option>
+                    {REQ_FUND_SOURCES.map((x) => <option key={x} value={x}>{x}</option>)}
+                  </select>
+                  {payErr.source && <div role="alert" style={{ fontSize: 12, color: "var(--danger)", marginTop: 4, fontWeight: 600 }}>{payErr.source}</div>}
+                </div>
+                <div>
+                  <div style={{ fontSize: 12, fontWeight: 600, marginBottom: 5 }}>{fundSource === "Other" ? <>Describe the source <span style={{ color: "var(--danger)" }}>*</span></> : <>Account / reference <span style={{ fontWeight: 400, color: "var(--muted)" }}>— optional</span></>}</div>
+                  <input ref={fundRef1} value={fundRef} aria-label="Account or reference" aria-invalid={!!payErr.ref}
+                    onChange={(e) => { setFundRef(e.target.value); setPayErr({}); }}
+                    placeholder={fundSource === "Bank transfer" ? "e.g. Stanbic 9030…, ref TT12345" : fundSource === "Cheque" ? "Cheque no." : fundSource === "Mobile money" ? "Number / transaction ID" : "e.g. bank & account, cheque no., mobile money ID"}
+                    style={{ ...controlStyle, ...(payErr.ref ? { border: "1px solid var(--danger)", boxShadow: "0 0 0 3px var(--danger-dim)" } : {}) }} />
+                  {payErr.ref && <div role="alert" style={{ fontSize: 12, color: "var(--danger)", marginTop: 4, fontWeight: 600 }}>{payErr.ref}</div>}
+                </div>
+              </div>
+              <div style={{ display: "flex", gap: 10, justifyContent: "flex-end", flexWrap: "wrap" }}>
+                <Btn onClick={() => { setPaying(false); setPayErr({}); }}>Back</Btn>
+                <Btn disabled={busy} variant="primary" onClick={markPaid} style={greenBtn}><Check size={15} />{busy ? "Saving…" : `Confirm paid — ${ugx(payable)}`}</Btn>
+              </div>
+            </div>
           : <>{canVoucher && <Btn onClick={printVoucher}><Printer size={15} />Print payment voucher</Btn>}{canSettle && <Btn disabled={busy} variant="primary" onClick={() => setPaying(true)} style={greenBtn}><Check size={15} />Mark as paid</Btn>}<Btn onClick={onClose}>Close</Btn></>
       )}>
       <div style={{ display: "grid", gridTemplateColumns: isMobile ? "1fr" : "minmax(0,1fr) 280px", gap: 18 }}>
@@ -2763,19 +2792,6 @@ function ReqDetail({ ctx, r, onClose }) {
                 })}
               </div>
               {attachments.some((d) => !d.dataUrl) && <div style={{ fontSize: 11, color: "var(--muted)", marginTop: 6 }}>Loading attachments…</div>}
-            </div>
-          )}
-          {paying && (
-            <div style={{ border: "1px solid var(--success)", borderRadius: 10, padding: "12px 14px", background: "var(--success-dim)" }}>
-              <div style={{ fontWeight: 700, fontSize: 13, marginBottom: 8 }}>Close as paid — {ugx(payable)}</div>
-              <div style={{ display: "grid", gridTemplateColumns: isMobile ? "1fr" : "1fr 1fr", gap: 12 }}>
-                <Field label="Source of funds" required>
-                  <Select value={fundSource} onChange={(e) => setFundSource(e.target.value)} options={[{ value: "", label: "— select source —" }, ...REQ_FUND_SOURCES.map((x) => ({ value: x, label: x }))]} />
-                </Field>
-                <Field label={fundSource === "Other" ? "Describe the source" : "Account / reference"} required={fundSource === "Other"} hint="e.g. bank & account, cheque no., mobile money number or transaction ID">
-                  <Input value={fundRef} onChange={(e) => setFundRef(e.target.value)} placeholder={fundSource === "Bank transfer" ? "e.g. Stanbic 9030…, ref TT12345" : fundSource === "Cheque" ? "Cheque no." : fundSource === "Mobile money" ? "Number / transaction ID" : ""} />
-                </Field>
-              </div>
             </div>
           )}
           {r.status === "paid" && r.payment && (r.payment.source || r.payment.byName) && (
