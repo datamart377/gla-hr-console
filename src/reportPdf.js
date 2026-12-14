@@ -205,7 +205,7 @@ function drawSignatories(doc, startY, signatories) {
   doc.setFontSize(10);
   doc.setTextColor(...INK);
   doc.text("Approved Signatory", MARGIN, startY);
-  const lineY = startY + 46;
+  const lineY = startY + 64; // room for the signature/stamp below the heading
   const n = signatories.length;
   const colW = (pageW - MARGIN * 2) / n;
   signatories.forEach((s, i) => {
@@ -308,6 +308,12 @@ function runTable(doc, { head, body, startY, guard, columnStyles }) {
     headStyles: { fillColor: BRAND, textColor: [255, 255, 255], fontStyle: "bold", fontSize: 8.6, cellPadding: 5 },
     alternateRowStyles: { fillColor: ZEBRA },
     columnStyles: columnStyles || {},
+    // Totals rows ("TOTAL NET PAYABLE", "TOTALS", "TOTAL (payable)" …) print in bold.
+    didParseCell: (data) => {
+      if (data.section !== "body") return;
+      const row = data.row && data.row.raw;
+      if (Array.isArray(row) && row.some((c) => /^\s*TOTAL/i.test(String(c && typeof c === "object" ? c.content : c ?? "")))) data.cell.styles.fontStyle = "bold";
+    },
     didDrawPage: (data) => guard(doc, data.pageNumber),
   });
   return doc.lastAutoTable.finalY;
@@ -326,7 +332,7 @@ export function downloadReportPdf({ filename, eyebrow = "Report", title, subtitl
   if (signatories && signatories.length) {
     const pageH = doc.internal.pageSize.getHeight();
     let sy = y + 46;
-    if (sy + 125 > pageH - 40) { doc.addPage(); guard(doc, doc.getNumberOfPages()); sy = drawLetterhead(doc) + 20; }
+    if (sy + 143 > pageH - 40) { doc.addPage(); guard(doc, doc.getNumberOfPages()); sy = drawLetterhead(doc) + 20; }
     drawSignatories(doc, sy, signatories);
   }
   drawFooters(doc);
