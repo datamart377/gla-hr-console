@@ -1785,6 +1785,7 @@ export const GEOFENCES = [
   { id: "ST-0484", name: "TotalEnergies Mpigi Center", brand: "TotalEnergies", area: "Mpigi", district: "Mpigi", address: "Mpigi town", lat: 0.223804, lng: 32.323735, radius: 150 },
   { id: "ST-0485", name: "TotalEnergies Jinja Main", brand: "TotalEnergies", area: "Jinja", district: "Jinja", address: "Nalufenya Rd, Jinja", lat: 0.431438, lng: 33.209943, radius: 54 },
   { id: "ST-0486", name: "Shell Kalagi", brand: "Shell", area: "Kalagi", district: "Mukono", address: "Kalagi trading centre (Gayaza-Kalagi-Kayunga junction)", lat: 0.501869, lng: 32.749462, radius: 150, phone: "+256 31 2210010", verify: true, verifyNote: "Reported by staff Dec 2026; not on find.shell.com or Google Maps yet. PROVISIONAL position = Kalagi trading-centre junction - replace with GPS taken at the pumps" },
+  { id: "ST-0487", name: "Rubis Kagoma Service Station", brand: "Rubis", area: "Kagoma", district: "Wakiso", address: "Bombo Rd (Kampala-Gulu Hwy), Kagoma", lat: 0.4055386, lng: 32.5420645, radius: 150, phone: "+256 758 222181" },
 ];
 
 // Great-circle distance in metres between two lat/lng points (Haversine).
