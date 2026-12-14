@@ -5711,7 +5711,7 @@ function LedgerLive({ ctx, prevMonthLabel }) {
     signatories: bankSignatories(rec),
     title: "Staff Bank Payment Schedule Report",
     subtitle: `${monthLabel(CURRENT_MONTH)} · net salaries payable`,
-    meta: [...(chequeNo ? [`Cheque No: ${chequeNo}`] : []), `Total net payable: UGX ${fmtN(pdfEmps.reduce((s, e) => s + ledgerNet(e, cols), 0))}`, `Status: ${bankApprovalState(rec) === "authorized" ? "AUTHORIZED FOR THE BANK" : bankApprovalState(rec) === "certified" ? "CERTIFIED — awaiting Managing Director authorization" : "DRAFT — awaiting signatures"}`],
+    meta: [...(chequeNo ? [`Cheque No: ${chequeNo}`] : []), `Total net payable: UGX ${fmtN(pdfEmps.reduce((s, e) => s + ledgerNet(e, cols), 0))}`, ...bankStatusMeta(rec)],
     head: ["#", "Name", "Account Number", "Bank", "Branch", "Net Pay (UGX)"],
     body: pdfEmps.map((e, i) => [i + 1, fullName(e), e.bankAccount || "", e.bankName || "", e.bankBranch || "", fmtN(ledgerNet(e, cols))])
       .concat([["", "TOTAL NET PAYABLE", "", "", "", fmtN(pdfEmps.reduce((s, e) => s + ledgerNet(e, cols), 0))]]),
@@ -6040,7 +6040,7 @@ function SupplierSnapshot({ run, ctx, kind }) {
     signatories: bankSignatories(rec),
     title: K.bankTitle,
     subtitle: `Schedule date: ${fmtDate(run.scheduleDate)} · net payable to ${K.many}`,
-    meta: [`Processed by ${run.processedBy || "HR"} · ${fmtDate(run.processedAt)}`, `Cheque No: ${cheque || "__________________________"}`, `Total net payable: UGX ${fmtN(t.net)}`, `Status: ${bankApprovalState(rec) === "authorized" ? "AUTHORIZED FOR THE BANK" : bankApprovalState(rec) === "certified" ? "CERTIFIED — awaiting Managing Director authorization" : "DRAFT — awaiting signatures"}`],
+    meta: [`Processed by ${run.processedBy || "HR"} · ${fmtDate(run.processedAt)}`, `Cheque No: ${cheque || "__________________________"}`, `Total net payable: UGX ${fmtN(t.net)}`, ...bankStatusMeta(rec)],
     head: ["#", K.One, "Account Number", "Bank", "Branch", "Net Pay (UGX)"],
     body: rows.map((r) => [r.no, r.name, r.bankAccount || "", r.bankName || "", r.bankBranch || "", fmtN(r.net)])
       .concat([["", "TOTAL NET PAYABLE", "", "", "", fmtN(t.net)]]),
@@ -6158,10 +6158,11 @@ function expectedBankSigner(label) {
 // Ismail (Managing Director) by default — like the Personal Report. Once signed
 // in Bank sign-off, the digital-signature date and code are added beneath.
 function bankSignatories(rec) {
+  if (!BANK_SIGNOFF) rec = null;
   const mk = (sig, label) => {
     const meta = sig ? `Digitally signed ${fmtDate(sig.at)} · ${sig.code}` : "";
     const who = sig ? signatoryFor(sig.name) : expectedBankSigner(label);
-    if (who) return { name: who.name, title: who.title || label, contact: who.contact, email: who.email, signature: isSigImage(who.signature) ? who.signature : "", signed: !!sig, signedMeta: meta };
+    if (who) return { name: who.name, title: who.title || label, contact: who.contact, email: who.email, signature: isSigImage(who.signature) ? who.signature : "", ...(BANK_SIGNOFF ? { signed: !!sig } : {}), signedMeta: meta };
     // Signed by someone who isn't an approved signatory: their typed e-signature.
     if (sig) return { name: sig.name, title: label, signedText: sig.name, signed: true, signedMeta: meta };
     return { name: "____________________", title: label, pending: "Pending signature" };
@@ -6169,6 +6170,14 @@ function bankSignatories(rec) {
   return [mk(rec && rec.engineer, "Director of Engineering"), mk(rec && rec.md, "Managing Director")];
 }
 const bankApprovalFor = (store, key) => (store.bankApprovals || []).find((r) => r.key === key) || null;
+// Bank sign-off (Director of Engineering certifies, Managing Director
+// authorizes) is switched off: the button is hidden and bank reports print the
+// approved signatories' signatures with no sign-off status. Saved sign-offs are
+// kept; set this to true to bring the workflow back.
+const BANK_SIGNOFF = false;
+const bankStatusMeta = (rec) => BANK_SIGNOFF
+  ? [`Status: ${bankApprovalState(rec) === "authorized" ? "AUTHORIZED FOR THE BANK" : bankApprovalState(rec) === "certified" ? "CERTIFIED — awaiting Managing Director authorization" : "DRAFT — awaiting signatures"}`]
+  : [];
 const bankApprovalState = (rec) => rec && rec.engineer && rec.md ? "authorized" : (rec && rec.engineer ? "certified" : "unsigned");
 
 // Sign-off panel — the dependency workflow for a single bank report.
@@ -6236,6 +6245,7 @@ function BankReportSignoff({ ctx, reportKey, reportTitle, onDownload }) {
 
 // A small status button that opens the bank-report sign-off (shows current state).
 function BankSignoffButton({ ctx, reportKey, reportTitle, onDownload }) {
+  if (!BANK_SIGNOFF) return null;
   const rec = bankApprovalFor(ctx.store, reportKey);
   const state = bankApprovalState(rec);
   const tone = state === "authorized" ? "var(--success)" : state === "certified" ? "var(--warning)" : "var(--muted)";
@@ -6484,7 +6494,7 @@ function SupplierDraft({ ctx, date, setDate, kind }) {
     signatories: bankSignatories(rec),
     title: K.bankTitle,
     subtitle: `Schedule date: ${fmtDate(date)} · net payable to ${K.many}`,
-    meta: [`Cheque No: ${chequeNo || "__________________________"}`, `Total net payable: UGX ${fmtN(t.net)}`, `Status: ${bankApprovalState(rec) === "authorized" ? "AUTHORIZED FOR THE BANK" : bankApprovalState(rec) === "certified" ? "CERTIFIED — awaiting Managing Director authorization" : "DRAFT — awaiting signatures"}`],
+    meta: [`Cheque No: ${chequeNo || "__________________________"}`, `Total net payable: UGX ${fmtN(t.net)}`, ...bankStatusMeta(rec)],
     head: ["#", K.One, "Account Number", "Bank", "Branch", "Net Pay (UGX)"],
     body: payable.map((r, i) => [i + 1, r.name, r.bankAccount || "", r.bankName || "", r.bankBranch || "", fmtN(r.net)])
       .concat([["", "TOTAL NET PAYABLE", "", "", "", fmtN(t.net)]]),
