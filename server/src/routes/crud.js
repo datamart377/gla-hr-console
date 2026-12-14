@@ -619,7 +619,7 @@ async function updateRequisition(req, res, next) {
     const hist = (action, n, extra = {}) => [...(rec.history || []), { at: now, by: empId, byName: name, role: roleLabel, action, note: n != null ? n : (action === "submitted" ? "" : note), ...extra }];
     const reqdTotal = (rec.lineItems || []).reduce((a, li) => a + (Number(li.qty) || 0) * (Number(li.rate) || 0), 0);
     const parseAmt = (v) => { const x = Number(v); return Number.isFinite(x) && x >= 0 ? Math.round(x) : null; };
-    const needComment = () => res.status(400).json({ error: "A comment is required to approve or reject a requisition." });
+    const needComment = () => res.status(400).json({ error: "A comment giving the reason is required to reject a requisition." });
     let notice = null;   // in-app notice for the initiator
     let mail = null;     // email to the initiator
     let auditMsg = null;
@@ -637,7 +637,7 @@ async function updateRequisition(req, res, next) {
     } else if (owner && target === "ack_notices") {
       patch = { noticesSeenAt: now };                                                   // initiator has read their notices
     } else if (canFin && rec.status === "pending_supervisor" && target === "pending_admin") {
-      if (!note) return needComment();
+      // The approval comment is optional.
       patch = { status: "pending_admin", supervisor: { id: empId, name, at: now, role: "Finance Officer" }, firstApproval: "finance", updatedAt: now, history: hist("finance_approved") };
       auditMsg = `Requisition ${rec.id} approved by Finance (first approval)`;
     } else if (canFin && rec.status === "pending_supervisor" && target === "rejected") {
@@ -648,12 +648,12 @@ async function updateRequisition(req, res, next) {
       auditMsg = `Requisition ${rec.id} rejected by Finance`;
     } else if (hrAdmin && rec.status === "pending_admin" && target === "approved") {
       // HR & Admin may change the requested amount, then approve. The comment is
-      // mandatory and, when the amount changed, must give the reason.
-      if (!note) return needComment();
+      // optional, except when the amount changed: then it must give the reason.
       const amtIn = ("approvedAmount" in body) ? parseAmt(body.approvedAmount) : reqdTotal;
       if (amtIn == null) return res.status(400).json({ error: "Enter a valid approved amount." });
       const orig = rec.originalAmount != null ? Number(rec.originalAmount) : reqdTotal;
       const adjusted = amtIn !== orig;
+      if (adjusted && !note) return res.status(400).json({ error: "Add a comment giving the reason for changing the amount." });
       const n = adjusted ? `Amount changed from UGX ${orig.toLocaleString()} to UGX ${amtIn.toLocaleString()} — ${note}` : note;
       patch = {
         status: "approved", admin: { id: empId, name, at: now, role: roleLabel }, approvedAmount: amtIn, originalAmount: orig, amountLocked: true,

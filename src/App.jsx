@@ -2658,7 +2658,8 @@ function ReqDetail({ ctx, r, onClose }) {
   };
   const origAmount = r.originalAmount != null ? Number(r.originalAmount) : total;
   const approve = () => {
-    if (!note.trim()) return needNote(canL2 && amtNum !== total ? "Add a comment giving the reason for changing the amount." : "Add a comment — it is required to approve.");
+    // The approval comment is optional — except when HR & Admin change the amount.
+    if (canL2 && amtNum !== total && !note.trim()) return needNote("Add a comment giving the reason for changing the amount.");
     act(canL2 ? "approved" : "pending_admin", canL2 ? { approvedAmount: amtNum } : {});
   };
   const markPaid = () => {
@@ -2679,12 +2680,14 @@ function ReqDetail({ ctx, r, onClose }) {
         <div style={{ flex: 1, minWidth: 0, display: "flex", flexDirection: "column", gap: 10 }}>
           <div>
             <div style={{ fontSize: 12, fontWeight: 600, color: "var(--text)", marginBottom: 5 }}>
-              {rejecting ? "Comment — reason for rejection" : canL2 && amtNum !== total ? "Comment — reason for changing the amount" : "Comment"} <span style={{ color: "var(--danger)" }}>*</span>
-              <span style={{ fontWeight: 400, color: "var(--muted)" }}> — required; visible to the initiator and every approver</span>
+              {rejecting ? "Comment — reason for rejection" : canL2 && amtNum !== total ? "Comment — reason for changing the amount" : "Comment"}
+              {(rejecting || (canL2 && amtNum !== total))
+                ? <><span style={{ color: "var(--danger)" }}> *</span><span style={{ fontWeight: 400, color: "var(--muted)" }}> — required; visible to the initiator and every approver</span></>
+                : <span style={{ fontWeight: 400, color: "var(--muted)" }}> — optional; visible to the initiator and every approver</span>}
             </div>
             <textarea ref={noteRef} value={note} rows={2} aria-label="Comment" aria-invalid={!!noteErr}
               onChange={(e) => { setNote(e.target.value); if (noteErr) setNoteErr(""); }}
-              placeholder={rejecting ? "Explain why this is being rejected" : canL2 && amtNum !== total ? "Why is the amount being changed?" : "Add your approval comment"}
+              placeholder={rejecting ? "Explain why this is being rejected" : canL2 && amtNum !== total ? "Why is the amount being changed?" : "Add a comment (optional)"}
               style={{ ...controlStyle, minHeight: 48, resize: "vertical", ...(noteErr ? { border: "1px solid var(--danger)", boxShadow: "0 0 0 3px var(--danger-dim)" } : {}) }} />
             {noteErr && <div role="alert" style={{ fontSize: 12, color: "var(--danger)", marginTop: 4, fontWeight: 600 }}>{noteErr}</div>}
           </div>

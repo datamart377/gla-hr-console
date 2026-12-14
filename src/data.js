@@ -848,8 +848,8 @@ export const reqTotal = (r) => (r?.lineItems || []).reduce((a, li) => a + (Numbe
 // Approval workflow stages (drives the workflow map). "rejected" is an off-path terminal state.
 export const REQ_STAGES = [
   { key: "submitted", label: "Submitted", who: "Initiator", desc: "Composes the fund request and attaches supporting documents." },
-  { key: "supervisor", label: "Finance approval", who: "Finance Officer", desc: "First approval, with a comment." },
-  { key: "admin", label: "HR & Admin approval", who: "HR & Admin", desc: "May change the amount, then approves with a comment. The amount is then locked." },
+  { key: "supervisor", label: "Finance approval", who: "Finance Officer", desc: "First approval (comment optional)." },
+  { key: "admin", label: "HR & Admin approval", who: "HR & Admin", desc: "May change the amount (with a reason), then approves. The amount is then locked." },
   { key: "approved", label: "Payment", who: "Finance Officer", desc: "Pays the approved amount and records the source of funds." },
   { key: "paid", label: "Paid", who: "Finance Officer", desc: "Requisition closed — final, no further changes." },
 ];
