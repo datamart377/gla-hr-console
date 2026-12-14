@@ -5461,7 +5461,7 @@ function PayrollRunBar({ month, setMonth, months, run, cur, onProcess, onMarkPai
   const bankReport = () => downloadBankReportXlsx({
     subtitle: `${monthLabel(run.month)} · net salaries payable`,
     chequeNo: cheque,
-    rows: run.rows.map((rw) => ({ no: rw.no, name: rw.name, account: rw.bankAccount, bank: rw.bankName, branch: rw.bankBranch, net: rw.net })),
+    rows: rowsPaid.map((rw, i) => ({ no: i + 1, name: rw.name, account: rw.bankAccount, bank: rw.bankName, branch: rw.bankBranch, net: rw.net })),
     filename: `GLA-Bank-Report-${run.month}.xlsx`,
     signatories: PAYROLL_SIGNATORIES,
   });
@@ -5672,7 +5672,7 @@ function LedgerLive({ ctx, prevMonthLabel }) {
     subtitle: `${monthLabel(CURRENT_MONTH)} · net salaries payable`,
     chequeNo,
     signatories: bankSignatories(bankRec),
-    rows: emps.map((e, i) => ({ no: i + 1, name: fullName(e), account: e.bankAccount, bank: e.bankName, branch: e.bankBranch, net: ledgerNet(e, cols) })),
+    rows: pdfEmps.map((e, i) => ({ no: i + 1, name: fullName(e), account: e.bankAccount, bank: e.bankName, branch: e.bankBranch, net: ledgerNet(e, cols) })), // same staff as the PDF
     filename: "GLA-Bank-Report.xlsx",
   });
   const exportPdf = () => downloadReportPdf({

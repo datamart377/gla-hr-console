@@ -6,6 +6,7 @@
    Shared by the live Monthly Salary Ledger and processed payroll runs.
    ------------------------------------------------------------------------- */
 import ExcelJS from "exceljs";
+import JSZip from "jszip";
 import { COMPANY, SIGNATORIES, signatureFor, isSigImage, titleEyebrow, sigContactLines, signatoryFor } from "./reportConstants.js";
 
 // Signature/stamp image for a signer (explicit, else by name; never pending).
@@ -47,6 +48,33 @@ function placeSig(wb, ws, img, col0, topRowNo, height = 62, span = 2, center = t
     ws.addImage(id, { tl: { nativeCol: col, nativeColOff: Math.round(left * 9525), nativeRow: topRowNo - 1, nativeRowOff: Math.round(Math.max(0, height - h) * 9525) }, ext: { width: Math.round(w), height: Math.round(h) }, editAs: "oneCell" });
   } catch (e) { /* never block the export */ }
 }
+
+// Identifiers made of digits — account numbers, TINs, NSSF numbers, FDNs — are
+// written as text (so leading zeros and long numbers are never changed or put
+// in scientific notation), formatted as Text, and Excel's green "number stored
+// as text" warning triangles are switched off for the sheet.
+const DIGIT_ID = /^\s*\+?\d[\d\s-]*$/;
+function asTextId(cell) {
+  if (typeof cell.value === "string" && DIGIT_ID.test(cell.value)) cell.numFmt = "@";
+}
+async function finishWorkbook(wb) {
+  const raw = await wb.xlsx.writeBuffer();
+  try {
+    const zip = await JSZip.loadAsync(raw);
+    const sheets = Object.keys(zip.files).filter((n) => /^xl\/worksheets\/sheet\d+\.xml$/.test(n));
+    for (const name of sheets) {
+      let xml = await zip.file(name).async("string");
+      if (xml.includes("<ignoredErrors")) continue;
+      const tag = '<ignoredErrors><ignoredError sqref="A1:XFD1048576" numberStoredAsText="1"/></ignoredErrors>';
+      // Schema order: ignoredErrors comes before drawing / legacyDrawing / picture / tableParts / extLst.
+      const m = /<(drawing|legacyDrawing|legacyDrawingHF|picture|oleObjects|controls|webPublishItems|tableParts|extLst)[\s>/]/.exec(xml);
+      xml = m ? xml.slice(0, m.index) + tag + xml.slice(m.index) : xml.replace("</worksheet>", tag + "</worksheet>");
+      zip.file(name, xml);
+    }
+    return await zip.generateAsync({ type: "uint8array", compression: "DEFLATE" });
+  } catch (e) { return raw; } // never block the export
+}
+
 import { GLA_HEADER, GLA_HEADER_RATIO } from "./header.js";
 
 const argb = (hex) => "FF" + hex;
@@ -149,7 +177,8 @@ export async function downloadBankReportXlsx({ title = "Staff Bank Payment Sched
     ...(chequeNo ? [`Cheque No: ${chequeNo}`] : []),
     `Total net payable: UGX ${total.toLocaleString("en-US")}`,
   ];
-  if (Array.isArray(signatories) && signatories.length) {
+  // Sign-off status only for reports in the Bank sign-off workflow, like the PDF.
+  if (Array.isArray(signatories) && signatories.some((x) => x && ("signed" in x || x.pending || x.signedText))) {
     const isSigned = (x) => !!(x && (x.signed || x.signedText));
     const a = isSigned(signatories[0]), b = isSigned(signatories[1]);
     const status = a && b ? "AUTHORIZED FOR THE BANK" : a ? "CERTIFIED — awaiting Managing Director authorization" : "DRAFT — awaiting signatures";
@@ -175,10 +204,12 @@ export async function downloadBankReportXlsx({ title = "Staff Bank Payment Sched
     const zebra = i % 2 === 1;
     rr.eachCell((cell, col) => {
       cell.font = fnt({ color: { argb: BLACK } });
-      cell.alignment = { horizontal: col === 1 ? "center" : col === 6 ? "right" : "left" };
+      // Account numbers align right, as in the PDF.
+      cell.alignment = { horizontal: col === 1 ? "center" : col === 6 || col === 3 ? "right" : "left" };
       cell.border = boxBorder();
       if (zebra) cell.fill = solid(ZEBRA);
       if (col === 6) cell.numFmt = "#,##0";
+      if (col === 3) { cell.value = String(row.account || ""); cell.numFmt = "@"; }
     });
     rr.height = 18;
   });
@@ -254,7 +285,7 @@ export async function downloadBankReportXlsx({ title = "Staff Bank Payment Sched
   ws.headerFooter.oddFooter = `&L&8&KA0A0A0${COMPANY.name} · Confidential&R&8&KA0A0A0Page &P of &N`;
   ws.headerFooter.evenFooter = ws.headerFooter.oddFooter;
 
-  const buf = await wb.xlsx.writeBuffer();
+  const buf = await finishWorkbook(wb);
   triggerDownload(new Blob([buf], { type: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" }), filename || "GLA-Bank-Report.xlsx");
 }
 
@@ -320,7 +351,7 @@ export async function downloadScheduleXlsx({ title, eyebrow = "REPORT", subtitle
       cell.alignment = { horizontal: c.align || (c.money ? "right" : col === 1 ? "center" : "left"), ...(c.wrap ? { wrapText: true, vertical: "top" } : {}) };
       cell.border = boxBorder();
       if (zebra) cell.fill = solid(ZEBRA);
-      if (c.money) cell.numFmt = "#,##0";
+      if (c.money) cell.numFmt = "#,##0"; else asTextId(cell);
     });
   });
   if (totalsRow) {
@@ -359,6 +390,6 @@ export async function downloadScheduleXlsx({ title, eyebrow = "REPORT", subtitle
   ws.addRow([]);
   band(`${COMPANY.name} · Confidential`, { font: fnt({ size: 8.5, color: { argb: MUTED } }) });
 
-  const buf = await wb.xlsx.writeBuffer();
+  const buf = await finishWorkbook(wb);
   triggerDownload(new Blob([buf], { type: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" }), filename || "GLA-Report.xlsx");
 }
