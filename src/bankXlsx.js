@@ -112,6 +112,61 @@ function triggerDownload(blob, filename) {
   setTimeout(() => { URL.revokeObjectURL(url); document.body.removeChild(a); }, 120);
 }
 
+// Approved-signatory block (signature & stamp images over centred rules, name,
+// title, mobile and email) split into two halves of an N-column sheet — the same
+// layout as the PDF reports.
+function drawSignatoryBlock(wb, ws, signatories, N) {
+  const s = (Array.isArray(signatories) && signatories.length ? signatories : SIGNATORIES).map((x) => ({
+    // Workflow signatures use title as the role label ("Prepared by"); approved
+    // signatories print their name, with the title on the line below.
+    img: sigImg(x),
+    label: (x.signedText || x.pending) ? (x.title || x.name || "") : (x.name || x.title || ""),
+    sub: (x.signedText || x.pending) ? "" : (x.name && x.title ? x.title : ""),
+    above: x.signedText || x.pending || "",
+    signed: !!x.signedText,
+    meta: x.signedMeta || "",
+    // Mobile / Email under the name, as on the PDF (never for a pending slot).
+    contacts: x.pending ? [] : sigContactLines(x.contact || x.email ? x : (signatoryFor(x.name) || (x.signedText ? null : x))),
+  }));
+  // Each signatory gets half the sheet (e.g. columns A–C and D–F), so long
+  // email lines are never clipped.
+  const L = Math.ceil(N / 2), R0 = L + 1;
+  const twoCol = (vals) => {
+    const arr = new Array(N).fill(""); arr[0] = vals[0] || ""; arr[R0 - 1] = vals[1] || "";
+    const row = ws.addRow(arr);
+    ws.mergeCells(row.number, 1, row.number, L); ws.mergeCells(row.number, R0, row.number, N); return row;
+  };
+  let padNo = 0;
+  if (s.some((x) => x.img)) { const pad = ws.addRow([]); pad.height = 54; padNo = pad.number; }
+  const aboveRow = twoCol([s[0]?.img ? "" : s[0]?.above, s[1]?.img ? "" : s[1]?.above]);
+  [1, R0].forEach((c) => { const sg = s[c === 1 ? 0 : 1] || {}; aboveRow.getCell(c).font = fnt({ italic: true, bold: sg.signed, size: sg.signed ? 13 : 10, color: { argb: sg.signed ? GREEN : MUTED } }); aboveRow.getCell(c).alignment = { horizontal: "center", vertical: "bottom" }; });
+  // Signature images rest directly on the rule; the text row only opens up for
+  // a typed e-signature or a "Pending signature" note.
+  aboveRow.height = s.slice(0, 2).some((x) => !x.img && x.above) ? 22 : 4;
+  // A centred signature rule under each signatory (separate lines, like the PDF).
+  const RULE_TXT = "_".repeat(40);
+  const lineRow = twoCol([s[0] ? RULE_TXT : "", s[1] ? RULE_TXT : ""]);
+  [1, R0].forEach((c) => { lineRow.getCell(c).font = fnt({ size: 9, color: { argb: "FFB8BEC8" } }); lineRow.getCell(c).alignment = { horizontal: "center", vertical: "bottom" }; });
+  lineRow.height = 12;
+  s.forEach((x, i) => { if (x.img && i < 2 && padNo) placeSig(wb, ws, x.img, i === 0 ? 0 : L, padNo, 70, i === 0 ? L : N - L); });
+  const labelRow = twoCol([s[0]?.label, s[1]?.label]);
+  [1, R0].forEach((c) => { labelRow.getCell(c).font = fnt({ bold: true, size: 10.5, color: { argb: INK } }); labelRow.getCell(c).alignment = { horizontal: "center", vertical: "top" }; });
+  if (s.some((x) => x.sub)) {
+    const subRow = twoCol([s[0]?.sub, s[1]?.sub]);
+    [1, R0].forEach((c) => { subRow.getCell(c).font = fnt({ bold: true, size: 9, color: { argb: "FF5A3A2A" } }); subRow.getCell(c).alignment = { horizontal: "center" }; });
+  }
+  const nContacts = Math.max(0, ...s.slice(0, 2).map((x) => x.contacts.length));
+  for (let k = 0; k < nContacts; k++) {
+    const cRow = twoCol([s[0]?.contacts[k] || "", s[1]?.contacts[k] || ""]);
+    [1, R0].forEach((c) => { cRow.getCell(c).font = fnt({ size: 9, color: { argb: BODY } }); cRow.getCell(c).alignment = { horizontal: "center" }; });
+  }
+  if (s.some((x) => x.meta)) {
+    const metaRow = twoCol([s[0]?.meta, s[1]?.meta]);
+    [1, R0].forEach((c) => { metaRow.getCell(c).font = fnt({ size: 8, color: { argb: MUTED } }); metaRow.getCell(c).alignment = { horizontal: "center" }; });
+  }
+
+}
+
 /**
  * Build and download the bank report workbook (with embedded logo).
  * @param {Object} p
@@ -234,52 +289,7 @@ export async function downloadBankReportXlsx({ title = "Staff Bank Payment Sched
   bandRow("Approved Signatory", { font: fnt({ size: 11, bold: true, color: { argb: INK } }) });
   ws.addRow([]);
 
-  const s = (Array.isArray(signatories) && signatories.length ? signatories : SIGNATORIES).map((x) => ({
-    // Workflow signatures use title as the role label ("Prepared by"); approved
-    // signatories print their name, with the title on the line below.
-    img: sigImg(x),
-    label: (x.signedText || x.pending) ? (x.title || x.name || "") : (x.name || x.title || ""),
-    sub: (x.signedText || x.pending) ? "" : (x.name && x.title ? x.title : ""),
-    above: x.signedText || x.pending || "",
-    signed: !!x.signedText,
-    meta: x.signedMeta || "",
-    // Mobile / Email under the name, as on the PDF (never for a pending slot).
-    contacts: x.pending ? [] : sigContactLines(x.contact || x.email ? x : (signatoryFor(x.name) || (x.signedText ? null : x))),
-  }));
-  const twoCol = (vals) => {
-    // Each signatory gets half the sheet (columns A–C and D–F), so long email
-    // lines are never clipped.
-    const row = ws.addRow([vals[0] || "", "", "", vals[1] || "", "", ""]);
-    merge(row.number, 1, 3); merge(row.number, 4, 6); return row;
-  };
-  let padNo = 0;
-  if (s.some((x) => x.img)) { const pad = ws.addRow([]); pad.height = 54; padNo = pad.number; }
-  const aboveRow = twoCol([s[0]?.img ? "" : s[0]?.above, s[1]?.img ? "" : s[1]?.above]);
-  [1, 4].forEach((c) => { const sg = s[c === 1 ? 0 : 1] || {}; aboveRow.getCell(c).font = fnt({ italic: true, bold: sg.signed, size: sg.signed ? 13 : 10, color: { argb: sg.signed ? GREEN : MUTED } }); aboveRow.getCell(c).alignment = { horizontal: "center", vertical: "bottom" }; });
-  // Signature images rest directly on the rule; the text row only opens up for
-  // a typed e-signature or a "Pending signature" note.
-  aboveRow.height = s.slice(0, 2).some((x) => !x.img && x.above) ? 22 : 4;
-  // A centred signature rule under each signatory (separate lines, like the PDF).
-  const RULE_TXT = "_".repeat(40);
-  const lineRow = twoCol([s[0] ? RULE_TXT : "", s[1] ? RULE_TXT : ""]);
-  [1, 4].forEach((c) => { lineRow.getCell(c).font = fnt({ size: 9, color: { argb: "FFB8BEC8" } }); lineRow.getCell(c).alignment = { horizontal: "center", vertical: "bottom" }; });
-  lineRow.height = 12;
-  s.forEach((x, i) => { if (x.img && i < 2 && padNo) placeSig(wb, ws, x.img, i === 0 ? 0 : 3, padNo, 70, 3); });
-  const labelRow = twoCol([s[0]?.label, s[1]?.label]);
-  [1, 4].forEach((c) => { labelRow.getCell(c).font = fnt({ bold: true, size: 10.5, color: { argb: INK } }); labelRow.getCell(c).alignment = { horizontal: "center", vertical: "top" }; });
-  if (s.some((x) => x.sub)) {
-    const subRow = twoCol([s[0]?.sub, s[1]?.sub]);
-    [1, 4].forEach((c) => { subRow.getCell(c).font = fnt({ bold: true, size: 9, color: { argb: "FF5A3A2A" } }); subRow.getCell(c).alignment = { horizontal: "center" }; });
-  }
-  const nContacts = Math.max(0, ...s.slice(0, 2).map((x) => x.contacts.length));
-  for (let k = 0; k < nContacts; k++) {
-    const cRow = twoCol([s[0]?.contacts[k] || "", s[1]?.contacts[k] || ""]);
-    [1, 4].forEach((c) => { cRow.getCell(c).font = fnt({ size: 9, color: { argb: BODY } }); cRow.getCell(c).alignment = { horizontal: "center" }; });
-  }
-  if (s.some((x) => x.meta)) {
-    const metaRow = twoCol([s[0]?.meta, s[1]?.meta]);
-    [1, 4].forEach((c) => { metaRow.getCell(c).font = fnt({ size: 8, color: { argb: MUTED } }); metaRow.getCell(c).alignment = { horizontal: "center" }; });
-  }
+  drawSignatoryBlock(wb, ws, signatories, NCOLS);
 
   // Page footer on every printed page — confidential (left) · page x of y (right).
   ws.headerFooter.oddFooter = `&L&8&KA0A0A0${COMPANY.name} · Confidential&R&8&KA0A0A0Page &P of &N`;
@@ -390,6 +400,117 @@ export async function downloadScheduleXlsx({ title, eyebrow = "REPORT", subtitle
   ws.addRow([]);
   band(`${COMPANY.name} · Confidential`, { font: fnt({ size: 8.5, color: { argb: MUTED } }) });
 
+  const buf = await finishWorkbook(wb);
+  triggerDownload(new Blob([buf], { type: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" }), filename || "GLA-Report.xlsx");
+}
+
+/**
+ * Excel twin of a report PDF (downloadReportPdf): same arguments, same look —
+ * letterhead banner, eyebrow / title / reference, subtitle and meta lines, the
+ * brown-headed table with zebra rows (contents in black, totals row in bold),
+ * then the Approved Signatory block with signature images, name, title and
+ * contacts. Money cells are real numbers (#,##0) so the sheet can still be
+ * summed; account / TIN / NSSF numbers stay exactly as text.
+ * @param {Object} p  { filename, eyebrow, title, subtitle, meta[], head[], body[][], orientation, signatories }
+ */
+const NUMERIC_CELL = /^(UGX\s*)?[-+]?[\d,]+(\.\d+)?%?$/;
+const NEUTRAL_CELL = (s) => s === "" || s === "—" || s === "n/a" || s === "-";
+const MONEY_TEXT = /^[-+]?\d{1,3}(,\d{3})+(\.\d+)?$/;
+const toNumber = (s) => Number(String(s).replace(/[^\d.+-]/g, ""));
+export async function downloadReportXlsx({ filename, eyebrow = "Report", title, subtitle, meta = [], head, body, orientation = "portrait", signatories = null }) {
+  const N = head.length;
+  const str = (v) => String(v == null ? "" : (typeof v === "object" && "content" in v ? v.content : v)).trim();
+  const isTotal = (row) => row.some((v) => /^TOTAL/i.test(str(v)));
+  const dataRows = body.filter((r) => !isTotal(r));
+  // Per column, like the PDF: right-align when every value is numeric; treat as
+  // money when values carry thousands separators (or are all small amounts).
+  const cols = head.map((h, c) => {
+    const vals = body.map((r) => r[c]).filter((v) => !NEUTRAL_CELL(str(v)));
+    const numeric = vals.length > 0 && vals.every((v) => typeof v === "number" || NUMERIC_CELL.test(str(v)));
+    const dvals = dataRows.map((r) => r[c]).filter((v) => !NEUTRAL_CELL(str(v)));
+    const money = c > 0 && numeric && dvals.length > 0 && (dvals.some((v) => typeof v === "number" ? Math.abs(v) >= 1000 : MONEY_TEXT.test(str(v)))
+      || dvals.every((v) => typeof v === "number" || /^[-+]?\d{1,3}$/.test(str(v))));
+    // Width from the longest value (header included), within sensible limits.
+    const longest = Math.max(String(h).length, ...body.map((r) => str(r[c]).length));
+    return { numeric, money: money && c > 0, width: Math.min(c === 1 ? 32 : 28, Math.max(c === 0 ? 5 : 9, Math.ceil(longest * 1.12) + 3)) };
+  });
+  // The # column holds row numbers, not money.
+  if (cols[0]) cols[0].money = false;
+
+  const wb = new ExcelJS.Workbook();
+  const ws = wb.addWorksheet(String(title || "Report").slice(0, 31).replace(/[\\/?*[\]:]/g, " "), {
+    pageSetup: { orientation, fitToPage: true, fitToWidth: 1, fitToHeight: 0, margins: { left: 0.4, right: 0.4, top: 0.5, bottom: 0.5, header: 0.3, footer: 0.3 } },
+    views: [{ showGridLines: false }],
+  });
+  ws.columns = cols.map((c) => ({ width: c.width }));
+  const merge = (r, a, b) => ws.mergeCells(r, a, r, b);
+  const band = (text, font, height) => { const row = ws.addRow([text]); merge(row.number, 1, N); const c = row.getCell(1); c.font = font; c.alignment = { horizontal: "left", vertical: "middle" }; if (height) row.height = height; return row; };
+
+  // Letterhead banner + brown/clay rule.
+  const bannerW = Math.min(680, Math.round(cols.reduce((a, c) => a + c.width * 7 + 5, 0) * 0.62)), bannerH = Math.round(bannerW / GLA_HEADER_RATIO);
+  const nRows = Math.ceil(bannerH / 20) + 1; // 15pt rows are 20px tall
+  for (let i = 0; i < nRows; i++) band("", fnt(), 15);
+  const rule = ws.addRow([""]); merge(rule.number, 1, N);
+  const clay = Math.max(1, Math.round(N / 4));
+  for (let c = 1; c <= N; c++) rule.getCell(c).border = { bottom: { style: "medium", color: { argb: c <= clay ? ORANGE : NAVY } } };
+  try { const id = wb.addImage({ base64: GLA_HEADER, extension: "png" }); ws.addImage(id, { tl: { col: 0.05, row: 0.1 }, ext: { width: bannerW, height: bannerH } }); } catch (e) { /* header optional */ }
+  ws.addRow([]);
+
+  // Eyebrow, title (left) + reference (right), subtitle (left) + generated (right).
+  const R = Math.max(2, Math.min(4, Math.floor(N / 3))); // columns kept for the right-hand text
+  const split = (left, right, lf, rf, h) => {
+    const arr = new Array(N).fill(""); arr[0] = left; arr[N - R] = right;
+    const row = ws.addRow(arr); merge(row.number, 1, N - R); merge(row.number, N - R + 1, N);
+    row.getCell(1).font = lf; row.getCell(1).alignment = { horizontal: "left", vertical: "middle" };
+    row.getCell(N - R + 1).font = rf; row.getCell(N - R + 1).alignment = { horizontal: "right", vertical: "middle" };
+    if (h) row.height = h; return row;
+  };
+  const label = titleEyebrow(eyebrow, title);
+  if (label) band(String(label).toUpperCase(), fnt({ size: 9, bold: true, color: { argb: ORANGE } }));
+  split(title || "", refCode(), fnt({ size: 16, bold: true, color: { argb: INK } }), fnt({ size: 8.5, color: { argb: MUTED } }), 22);
+  split(subtitle || "", `Generated ${todayLong()}`, fnt({ size: 10, color: { argb: BODY } }), fnt({ size: 8.5, color: { argb: MUTED } }));
+  (meta || []).forEach((m) => band(m, fnt({ size: 9.5, color: { argb: BODY } })));
+  ws.addRow([]);
+
+  // Table — header, zebra rows in black, totals in bold.
+  const hRow = ws.addRow(head);
+  hRow.height = 20;
+  hRow.eachCell((cell, col) => {
+    cell.font = fnt({ bold: true, color: { argb: WHITE } });
+    cell.fill = solid(NAVY);
+    cell.alignment = { horizontal: col === 1 ? "center" : "left", vertical: "middle", wrapText: true, ...(col === 1 ? {} : { indent: 1 }) };
+    cell.border = boxBorder();
+  });
+  body.forEach((r, i) => {
+    const total = isTotal(r);
+    const vals = head.map((_, c) => {
+      const v = r[c]; const t = str(v);
+      if (cols[c].money && !NEUTRAL_CELL(t) && (typeof v === "number" || NUMERIC_CELL.test(t))) return typeof v === "number" ? v : toNumber(t);
+      if (c === 0 && /^\d+$/.test(t)) return Number(t);
+      return t;
+    });
+    const rr = ws.addRow(vals);
+    rr.height = 18;
+    for (let c = 1; c <= N; c++) {
+      const cell = rr.getCell(c); const spec = cols[c - 1];
+      cell.font = fnt({ bold: total, color: { argb: BLACK } });
+      cell.alignment = { horizontal: c === 1 ? "center" : spec.numeric ? "right" : "left", vertical: "middle", ...(c === 1 ? {} : { indent: 1 }) };
+      cell.border = boxBorder();
+      if (i % 2 === 1) cell.fill = solid(ZEBRA);
+      if (spec.money && typeof cell.value === "number") cell.numFmt = "#,##0";
+      else if (typeof cell.value === "string") { cell.value = cell.value; if (/^\+?\d[\d\s-]*$/.test(cell.value)) cell.numFmt = "@"; }
+    }
+  });
+
+  if (signatories && signatories.length) {
+    ws.addRow([]); ws.addRow([]);
+    band("Approved Signatory", fnt({ size: 11, bold: true, color: { argb: INK } }));
+    ws.addRow([]);
+    drawSignatoryBlock(wb, ws, signatories, N);
+  }
+
+  ws.headerFooter.oddFooter = `&L&8&KA0A0A0${COMPANY.name} · Confidential&R&8&KA0A0A0Page &P of &N`;
+  ws.headerFooter.evenFooter = ws.headerFooter.oddFooter;
   const buf = await finishWorkbook(wb);
   triggerDownload(new Blob([buf], { type: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" }), filename || "GLA-Report.xlsx");
 }

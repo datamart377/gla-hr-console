@@ -17,7 +17,7 @@ import {
 } from "lucide-react";
 import { downloadReportPdf, downloadDocumentPdf, downloadRequisitionVoucherPdf, downloadPurchaseOrderPdf, downloadQuotationPdf, downloadCreditNotePdf, downloadServiceCertificatePdf, downloadRentReceiptPdf, downloadTenantStatementPdf, downloadRentRollPdf } from "./reportLazy.js";
 import { COMPANY, SIGNATORIES, PAYROLL_SIGNATORIES, ALL_SIGNATORIES, setReportCompany, setReportSignatories, setReportStaffContacts, signatureFor, signatoryFor, isSigImage, samePerson, sigContactLines, quoteSignatures } from "./reportConstants.js";
-import { downloadBankReportXlsx, downloadScheduleXlsx } from "./bankXlsxLazy.js";
+import { downloadBankReportXlsx, downloadScheduleXlsx, downloadReportXlsx } from "./bankXlsxLazy.js";
 import { GLA_LOGOTYPE, GLA_MARK, GLA_MARK_BG } from "./header.js";
 import {
   employeesApi, leaveApi, attendanceApi, appraisalsApi,
@@ -5467,13 +5467,7 @@ function PayrollRunBar({ month, setMonth, months, run, cur, onProcess, onMarkPai
   const statusPill = run
     ? (run.status === "Paid" ? <Pill tone="success">Paid · {fmtDate(run.paidAt)}</Pill> : <Pill tone="info">Processed · {fmtDate(run.processedAt)}</Pill>)
     : <Pill tone="warning">Draft — not processed</Pill>;
-  const exportRun = () => {
-    const cols = run.columns || [];
-    const header = ["No", "Name", "Account Number", "Bank", "Branch", "TIN", "NIN", "NSSF No", "Gross Pay", "NSSF 5%", "PAYE", "Advance Deductions", ...cols.map((c) => c.label), "Net Pay", "10% Company Contribution"];
-    const lines = [header.join(",")].concat(run.rows.map((r) => [r.no, r.name, r.bankAccount, r.bankName, r.bankBranch, r.tin, r.nationalId, r.nssfNumber, r.gross, r.nssf5, r.paye, r.advance, ...cols.map((c) => (r.custom || {})[c.id] ?? ""), r.net, r.contribution].map((x) => `"${x ?? ""}"`).join(",")));
-    lines.push(...signatoryCsvLines(PAYROLL_SIGNATORIES));
-    downloadFile(`gla-payroll-${run.month}.csv`, lines.join("\n"));
-  };
+
   // Excel bank report — a faithful copy of the PDF bank report (same letterhead,
   // title, cheque, table, total and signatories).
   const bankReport = () => downloadBankReportXlsx({
@@ -5483,8 +5477,10 @@ function PayrollRunBar({ month, setMonth, months, run, cur, onProcess, onMarkPai
     filename: `GLA-Bank-Report-${run.month}.xlsx`,
     signatories: PAYROLL_SIGNATORIES,
   });
-  const exportRunPdf = () => { const cols = run.columns || []; downloadReportPdf({
-    filename: `GLA-Payroll-${run.month}.pdf`,
+  // The processed run's ledger — the PDF and the Excel export are built from
+  // the same report so they always match.
+  const runReport = (ext) => { const cols = run.columns || []; return {
+    filename: `GLA-Payroll-${run.month}.${ext}`,
     eyebrow: "Payroll",
     signatories: PAYROLL_SIGNATORIES,
     title: "Monthly Salary Ledger",
@@ -5493,7 +5489,9 @@ function PayrollRunBar({ month, setMonth, months, run, cur, onProcess, onMarkPai
     head: ["#", "Name", "Account No.", "Bank", "Branch", "TIN", "NSSF No.", "Gross", "NSSF 5%", "PAYE", "Advance", ...cols.map((c) => c.label), "Net Pay", "10% Co."],
     body: rowsPaid.map((r, i) => [i + 1, r.name, r.bankAccount || "", r.bankName || "", r.bankBranch || "", r.tin || "", r.nssfNumber || "", fmtN(r.gross), fmtN(r.nssf5), fmtN(r.paye), fmtN(r.advance), ...cols.map((c) => c.kind === "text" ? ((r.custom || {})[c.id] || "") : fmtN(Number((r.custom || {})[c.id]) || 0)), fmtN(r.net), fmtN(r.contribution)]),
     orientation: "landscape",
-  }); };
+  }; };
+  const exportRunPdf = () => downloadReportPdf(runReport("pdf"));
+  const exportRun = () => downloadReportXlsx(runReport("xlsx"));
   const bankReportPdf = () => downloadReportPdf({
     filename: `GLA-Bank-Report-${run.month}.pdf`,
     eyebrow: "Payment",
@@ -5537,7 +5535,7 @@ function PayrollRunBar({ month, setMonth, months, run, cur, onProcess, onMarkPai
       {run && <Btn onClick={bankReportPdf}><Landmark size={14} />Bank report (PDF)</Btn>}
       {run && <Btn onClick={bankReport}><Landmark size={14} />Bank report (Excel)</Btn>}
       {run && <Btn onClick={exportRunPdf}><FileText size={14} />PDF</Btn>}
-      {run && <Btn onClick={exportRun}><Download size={14} />CSV</Btn>}
+      {run && <Btn onClick={exportRun}><Download size={14} />Excel</Btn>}
     </div>
   );
 }
@@ -5664,17 +5662,7 @@ function LedgerLive({ ctx, prevMonthLabel }) {
   const pt = pdfEmps.reduce((acc, e) => { const p = derivePayslip(e); acc.g += p.gross; acc.paye += p.paye; acc.ne += p.nssfEmp; acc.nr += p.nssfEr; acc.adv += p.advance; acc.net += ledgerNet(e, cols); return acc; }, { g: 0, paye: 0, ne: 0, nr: 0, adv: 0, net: 0 });
   const pdfColTotal = (c) => pdfEmps.reduce((s, e) => s + (Number((e.custom || {})[c.id]) || 0), 0);
 
-  const exportCsv = () => {
-    const header = ["No", "Name", "Account Number", "Bank", "Branch", "TIN", "NIN", "NSSF No", "Gross Pay", "NSSF 5%", "PAYE", "Advance Deductions", ...cols.map((c) => c.label), "Net Pay", "10% Company Contribution"];
-    const lines = [header.join(",")].concat(emps.map((e, i) => {
-      const p = derivePayslip(e);
-      return [i + 1, fullName(e), e.bankAccount, e.bankName, e.bankBranch, e.tin, e.nationalId, e.nssfNumber, p.gross, p.nssfEmp, p.paye, p.advance,
-        ...cols.map((c) => (e.custom || {})[c.id] ?? ""), ledgerNet(e, cols), p.nssfEr].map((x) => `"${x ?? ""}"`).join(",");
-    }));
-    lines.push(["", "TOTALS", "", "", "", "", "", "", t.g, t.ne, t.paye, t.adv, ...cols.map((c) => c.kind === "text" ? "" : colTotal(c)), t.net, t.nr].map((x) => `"${x}"`).join(","));
-    lines.push(...signatoryCsvLines(PAYROLL_SIGNATORIES));
-    downloadFile("gla-monthly-salary-ledger.csv", lines.join("\n"));
-  };
+
   const removeCol = async (c) => { if (window.confirm(`Remove the “${c.label}” column?`)) { await ledgerColumnsApi.remove(c.id); await reload(); } };
   const removeFromPayroll = async (e) => {
     if (window.confirm(`Remove ${fullName(e)} from this payroll?\n\nThey stay in the Employees register and can be added back anytime — this only takes them off the salary ledger.`)) {
@@ -5693,8 +5681,10 @@ function LedgerLive({ ctx, prevMonthLabel }) {
     rows: pdfEmps.map((e, i) => ({ no: i + 1, name: fullName(e), account: e.bankAccount, bank: e.bankName, branch: e.bankBranch, net: ledgerNet(e, cols) })), // same staff as the PDF
     filename: "GLA-Bank-Report.xlsx",
   });
-  const exportPdf = () => downloadReportPdf({
-    filename: "GLA-Monthly-Salary-Ledger.pdf",
+  // Personal Report — the PDF and the Excel export are built from the same
+  // report (same staff, columns, totals and signatories) so they always match.
+  const ledgerReport = (ext) => ({
+    filename: `GLA-Monthly-Salary-Ledger.${ext}`,
     eyebrow: "Payroll",
     signatories: PAYROLL_SIGNATORIES,
     title: "Monthly Salary Ledger",
@@ -5705,6 +5695,8 @@ function LedgerLive({ ctx, prevMonthLabel }) {
       .concat([["", "TOTALS", "", "", "", "", "", fmtN(pt.g), fmtN(pt.ne), fmtN(pt.paye), fmtN(pt.adv), ...cols.map((c) => c.kind === "text" ? "" : fmtN(pdfColTotal(c))), fmtN(pt.net), fmtN(pt.nr)]]),
     orientation: "landscape",
   });
+  const exportPdf = () => downloadReportPdf(ledgerReport("pdf"));
+  const exportXlsx = () => downloadReportXlsx(ledgerReport("xlsx"));
   const bankReportPdf = (rec = bankRec) => downloadReportPdf({
     filename: "GLA-Bank-Report.pdf",
     eyebrow: "Payment",
@@ -5746,7 +5738,7 @@ function LedgerLive({ ctx, prevMonthLabel }) {
           <Btn size="sm" onClick={() => bankReportPdf()}><Landmark size={14} />Bank report (PDF)</Btn>
           <Btn size="sm" onClick={bankReport}><Landmark size={14} />Bank report (Excel)</Btn>
           <Btn size="sm" onClick={exportPdf}><FileText size={14} />Personal Report (PDF)</Btn>
-          <Btn size="sm" onClick={exportCsv}><Download size={14} />Personal Report (Excel/CSV)</Btn>
+          <Btn size="sm" onClick={exportXlsx}><Download size={14} />Personal Report (Excel)</Btn>
         </div>
         <div style={{ overflowX: "auto" }}>
           <table style={{ width: "100%", borderCollapse: "collapse", fontSize: 12.5 }}>

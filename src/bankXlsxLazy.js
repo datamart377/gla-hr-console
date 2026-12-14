@@ -25,3 +25,4 @@ const wrap = (name) => (...args) =>
 
 export const downloadBankReportXlsx = wrap("downloadBankReportXlsx");
 export const downloadScheduleXlsx = wrap("downloadScheduleXlsx");
+export const downloadReportXlsx = wrap("downloadReportXlsx");
