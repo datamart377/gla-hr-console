@@ -5338,15 +5338,14 @@ function Payroll({ ctx }) {
   );
 }
 
-// Sequencing gate: a month may only be processed/paid once the immediately
-// previous month has been paid. The earliest month in the system is the baseline.
+// Sequencing gate: a month may only be processed/paid once every earlier
+// processed month has been paid — salaries are settled in order. Months that
+// were never run (e.g. before a back-dated month was caught up) don't block.
 function previousMonthGate(month, runs) {
-  const prev = addMonth(month, -1);
-  const hasEarlier = runs.some((r) => r.month < month);
-  if (!hasEarlier) return { ok: true, prev };
-  const prevRun = runs.find((r) => r.month === prev);
-  if (prevRun && prevRun.status === "Paid") return { ok: true, prev };
-  return { ok: false, prev };
+  const earlier = (runs || []).filter((r) => r.month < month).sort((a, b) => a.month.localeCompare(b.month));
+  const unpaid = earlier.find((r) => r.status !== "Paid");
+  if (unpaid) return { ok: false, prev: unpaid.month };
+  return { ok: true, prev: earlier.length ? earlier[earlier.length - 1].month : addMonth(month, -1) };
 }
 
 function StaffSalaries({ ctx }) {
@@ -5363,16 +5362,32 @@ function StaffSalaries({ ctx }) {
   const [month, setMonth] = useState(CURRENT_MONTH);
   const run = runs.find((r) => r.month === month);
   const cur = month === CURRENT_MONTH;
-  const processGate = previousMonthGate(CURRENT_MONTH, runs);
+  // Any month up to the current one can be processed — including a past month
+  // that was never run (e.g. catching up August). Future months can't.
+  const past = month < CURRENT_MONTH;
+  const canProcess = month <= CURRENT_MONTH;
+  const processGate = previousMonthGate(month, runs);
   const payGate = run ? previousMonthGate(run.month, runs) : { ok: true };
-  const prevRun = runs.find((r) => r.month === addMonth(CURRENT_MONTH, -1));
+  const prevRun = runs.find((r) => r.month === addMonth(month, -1));
 
   const processMonth = async () => {
-    if (!processGate.ok) { alert(`You must pay ${monthLabel(processGate.prev)} before processing ${monthLabel(CURRENT_MONTH)}.\n\nSalary schedules are settled one month at a time, in order.`); return; }
+    if (!canProcess) { alert(`${monthLabel(month)} is in the future — payroll can only be processed for the current or a past month.`); return; }
+    if (run && run.status === "Paid") { alert(`${monthLabel(month)} is already paid — a paid payroll is locked.`); return; }
+    if (!processGate.ok) { alert(`You must pay ${monthLabel(processGate.prev)} before processing ${monthLabel(month)}.\n\nSalary schedules are settled one month at a time, in order.`); return; }
     const emps = store.employees
-      .map((e) => payrollEmployee(e, CURRENT_MONTH))
+      .map((e) => payrollEmployee(e, month))
       .filter((e) => e && !e.payrollExcluded)
-      .map((e) => withAdvanceDeductions(e, store.advances, CURRENT_MONTH));
+      .map((e) => withAdvanceDeductions(e, store.advances, month));
+    if (past) {
+      const notYet = store.employees.filter((e) => !e.payrollExcluded && !payrollEmployee(e, month) && !isExited(e)).map(fullName);
+      const msg = `Process payroll for ${monthLabel(month)} — a past month?\n\n`
+        + `• ${emps.length} staff are included: everyone employed in ${monthLabel(month)}, including staff who left later.\n`
+        + (notYet.length ? `• Not included (joined after ${monthLabel(month)}): ${notYet.join(", ")}.\n` : "")
+        + `• Salaries, bank details and allowance/deduction columns come from the current employee records${prevRun ? `, carrying forward ${monthLabel(prevRun.month)}'s values` : ""}; advance recoveries follow each advance's schedule for ${monthLabel(month)}.\n`
+        + (month < "2026-07" ? `• PAYE uses the current rates (effective July 2026) — check it against what applied in ${monthLabel(month)}.\n` : "")
+        + `\nYou can review the processed ledger and re-process it before marking it paid.`;
+      if (!window.confirm(msg)) return;
+    }
     // Carry forward the previous month's schedule: any custom allowance/deduction
     // value entered last month persists into this month unless changed since.
     const prevByEmp = {}; (prevRun?.rows || []).forEach((r) => { prevByEmp[r.empId] = r; });
@@ -5397,12 +5412,12 @@ function StaffSalaries({ ctx }) {
       return row;
     });
     const totals = sumLedger(rows, cols);
-    const rid = `PR-${CURRENT_MONTH}`;
+    const rid = run ? run.id : `PR-${month}`;
     const who = currentEmp ? `${currentEmp.firstName} ${currentEmp.lastName} (HR)` : "HR";
-    const obj = { id: rid, month: CURRENT_MONTH, status: "Processed", processedBy: who, processedAt: TODAY, paidAt: "", columns: cols, rows, totals, basedOn: prevRun ? prevRun.month : "" };
+    const obj = { id: rid, month, status: "Processed", processedBy: who, processedAt: TODAY, paidAt: "", columns: cols, rows, totals, basedOn: prevRun ? prevRun.month : "", ...(past ? { backdated: true } : {}) };
     if (runs.find((r) => r.id === rid)) await payrollRunsApi.update(rid, obj); else await payrollRunsApi.create(obj);
     await reload();
-    alert(`Payroll processed for ${monthLabel(CURRENT_MONTH)} — ${rows.length} staff, net ${ugx(totals.net)}.${prevRun ? `\nCarried forward from ${monthLabel(prevRun.month)}.` : ""}\nThe run is locked; mark it paid once salaries are disbursed.`);
+    alert(`Payroll processed for ${monthLabel(month)} — ${rows.length} staff, net ${ugx(totals.net)}.${prevRun ? `\nCarried forward from ${monthLabel(prevRun.month)}.` : ""}\nThe run is locked; mark it paid once salaries are disbursed.`);
   };
   const markPaid = async () => {
     if (!run) return;
@@ -5414,11 +5429,13 @@ function StaffSalaries({ ctx }) {
 
   return (
     <>
-      <PayrollRunBar month={month} setMonth={setMonth} months={months} run={run} cur={cur} onProcess={processMonth} onMarkPaid={markPaid} onSetCheque={setCheque}
+      <PayrollRunBar month={month} setMonth={setMonth} months={months} run={run} cur={cur} canProcess={canProcess} onProcess={processMonth} onMarkPaid={markPaid} onSetCheque={setCheque}
         processBlocked={!processGate.ok ? monthLabel(processGate.prev) : null}
         payBlocked={run && !payGate.ok ? monthLabel(payGate.prev) : null} />
       <PayrollTracker runs={runs} month={month} setMonth={setMonth} />
-      {run ? <LedgerSnapshot run={run} ctx={ctx} onReprocess={cur ? processMonth : null} /> : <LedgerLive ctx={ctx} prevMonthLabel={prevRun ? monthLabel(prevRun.month) : null} />}
+      {run ? <LedgerSnapshot run={run} ctx={ctx} onReprocess={(cur || (past && run.status !== "Paid")) ? processMonth : null} />
+        : month > CURRENT_MONTH ? <Card style={{ padding: 22, color: "var(--muted)", fontSize: 13.5 }}>{monthLabel(month)} hasn't started yet — payroll can be processed from the current month back.</Card>
+        : <LedgerLive ctx={ctx} month={month} prevMonthLabel={prevRun ? monthLabel(prevRun.month) : null} />}
     </>
   );
 }
@@ -5517,7 +5534,7 @@ function PayrollTracker({ runs, month, setMonth }) {
   );
 }
 
-function PayrollRunBar({ month, setMonth, months, run, cur, onProcess, onMarkPaid, onSetCheque, processBlocked, payBlocked }) {
+function PayrollRunBar({ month, setMonth, months, run, cur, canProcess, onProcess, onMarkPaid, onSetCheque, processBlocked, payBlocked }) {
   const [cheque, setCheque] = useState(run ? (run.chequeNo || "") : "");
   useEffect(() => { setCheque(run ? (run.chequeNo || "") : ""); }, [run && run.id]);
   // PDF exports omit anyone with 0 gross pay (e.g. not paid this month).
@@ -5584,11 +5601,12 @@ function PayrollRunBar({ month, setMonth, months, run, cur, onProcess, onMarkPai
       {statusPill}
       {run && run.processedBy && <span style={{ fontSize: 12, color: "var(--muted)" }}>by {run.processedBy}</span>}
       <div style={{ flex: 1 }} />
-      {cur && !run && <Btn variant="primary" onClick={onProcess} disabled={!!processBlocked} title={processBlocked ? `Pay ${processBlocked} first` : undefined} style={processBlocked ? { opacity: 0.5 } : undefined}><CalendarCheck size={15} />Process payroll</Btn>}
-      {cur && run && <Btn onClick={onProcess}><RefreshCw size={14} />Re-process</Btn>}
+      {canProcess && !run && <Btn variant="primary" onClick={onProcess} disabled={!!processBlocked} title={processBlocked ? `Pay ${processBlocked} first` : undefined} style={processBlocked ? { opacity: 0.5 } : undefined}><CalendarCheck size={15} />{cur ? "Process payroll" : `Process ${monthLabel(month)} payroll`}</Btn>}
+      {run && (cur || (canProcess && run.status !== "Paid")) && <Btn onClick={onProcess}><RefreshCw size={14} />Re-process</Btn>}
+      {run && run.backdated && <Pill tone="muted">Back-dated</Pill>}
       {run && run.status !== "Paid" && <Btn variant="primary" onClick={onMarkPaid} disabled={!!payBlocked} title={payBlocked ? `Pay ${payBlocked} first` : undefined} style={payBlocked ? { opacity: 0.5 } : undefined}><Check size={15} />Mark as paid</Btn>}
       {payBlocked && run && run.status !== "Paid" && <span style={{ fontSize: 11.5, color: "var(--warning)" }}>Pay {payBlocked} first</span>}
-      {processBlocked && cur && !run && <span style={{ fontSize: 11.5, color: "var(--warning)" }}>Pay {processBlocked} first</span>}
+      {processBlocked && canProcess && !run && <span style={{ fontSize: 11.5, color: "var(--warning)" }}>Pay {processBlocked} first</span>}
       {run && <Input value={cheque} onChange={(e) => setCheque(e.target.value)} onBlur={() => onSetCheque && onSetCheque(cheque)} placeholder="Cheque No." title="Cheque number for the bank report (saved on this run)" style={{ width: 118, padding: "6px 9px", fontSize: 12.5 }} />}
       {run && <Btn onClick={bankReportPdf}><Landmark size={14} />Bank report (PDF)</Btn>}
       {run && <Btn onClick={bankReport}><Landmark size={14} />Bank report (Excel)</Btn>}
@@ -5698,13 +5716,13 @@ function LedgerSnapshot({ run, ctx, onReprocess }) {
   );
 }
 
-function LedgerLive({ ctx, prevMonthLabel }) {
+function LedgerLive({ ctx, prevMonthLabel, month = CURRENT_MONTH }) {
   const { store, setModal, reload } = ctx;
   const [chequeNo, setChequeNo] = useState("");
   const emps = store.employees
-    .map((e) => payrollEmployee(e, CURRENT_MONTH))
+    .map((e) => payrollEmployee(e, month))
     .filter((e) => e && !e.payrollExcluded)
-    .map((e) => withAdvanceDeductions(e, store.advances, CURRENT_MONTH));
+    .map((e) => withAdvanceDeductions(e, store.advances, month));
   const excluded = store.employees.filter((e) => e.status !== "Terminated" && e.payrollExcluded);
   const finalPay = emps.filter((e) => e._finalPay);
   const cols = store.ledgerColumns || [];
@@ -5728,12 +5746,12 @@ function LedgerLive({ ctx, prevMonthLabel }) {
     }
   };
   const restoreToPayroll = async (e) => { await employeesApi.update(e.id, { payrollExcluded: false }); await reload(); };
-  const bankKey = `staff-${CURRENT_MONTH}`;
+  const bankKey = `staff-${month}`;
   const bankRec = bankApprovalFor(store, bankKey);
   // Excel bank report — a faithful copy of the PDF bank report (same letterhead,
   // title, cheque, table, total and digital signatures).
   const bankReport = () => downloadBankReportXlsx({
-    subtitle: `${monthLabel(CURRENT_MONTH)} · net salaries payable`,
+    subtitle: `${monthLabel(month)} · net salaries payable`,
     chequeNo,
     signatories: bankSignatories(bankRec),
     rows: pdfEmps.map((e, i) => ({ no: i + 1, name: fullName(e), account: e.bankAccount, bank: e.bankName, branch: e.bankBranch, net: ledgerNet(e, cols) })), // same staff as the PDF
@@ -5746,7 +5764,7 @@ function LedgerLive({ ctx, prevMonthLabel }) {
     eyebrow: "Payroll",
     signatories: PAYROLL_SIGNATORIES,
     title: "Monthly Salary Ledger",
-    subtitle: `${monthLabel(CURRENT_MONTH)} · ${pdfEmps.length} staff`,
+    subtitle: `${monthLabel(month)} · ${pdfEmps.length} staff`,
     meta: [`Gross: UGX ${fmtN(pt.g)}   PAYE: UGX ${fmtN(pt.paye)}   NSSF (5%): UGX ${fmtN(pt.ne)}   Advance: UGX ${fmtN(pt.adv)}   Net: UGX ${fmtN(pt.net)}`],
     head: ["#", "Name", "Account No.", "Bank", "Branch", "TIN", "NSSF No.", "Gross", "NSSF 5%", "PAYE", "Advance", ...cols.map((c) => c.label), "Net Pay", "10% Co."],
     body: pdfEmps.map((e, i) => { const p = derivePayslip(e); return [i + 1, fullName(e), e.bankAccount || "", e.bankName || "", e.bankBranch || "", e.tin || "", e.nssfNumber || "", fmtN(p.gross), fmtN(p.nssfEmp), fmtN(p.paye), fmtN(p.advance), ...cols.map((c) => c.kind === "text" ? ((e.custom || {})[c.id] || "") : fmtN(Number((e.custom || {})[c.id]) || 0)), fmtN(ledgerNet(e, cols)), fmtN(p.nssfEr)]; })
@@ -5760,7 +5778,7 @@ function LedgerLive({ ctx, prevMonthLabel }) {
     eyebrow: "Payment",
     signatories: bankSignatories(rec),
     title: "Staff Bank Payment Schedule Report",
-    subtitle: `${monthLabel(CURRENT_MONTH)} · net salaries payable`,
+    subtitle: `${monthLabel(month)} · net salaries payable`,
     meta: [...(chequeNo ? [`Cheque No: ${chequeNo}`] : []), `Total net payable: UGX ${fmtN(pdfEmps.reduce((s, e) => s + ledgerNet(e, cols), 0))}`, ...bankStatusMeta(rec)],
     head: ["#", "Name", "Account Number", "Bank", "Branch", "Net Pay (UGX)"],
     body: pdfEmps.map((e, i) => [i + 1, fullName(e), e.bankAccount || "", e.bankName || "", e.bankBranch || "", fmtN(ledgerNet(e, cols))])
@@ -5779,7 +5797,7 @@ function LedgerLive({ ctx, prevMonthLabel }) {
   return (
     <>
       <div style={{ display: "grid", gap: 16, gridTemplateColumns: "repeat(auto-fit, minmax(180px, 1fr))", marginBottom: 16 }}>
-        <StatCard Icon={Wallet} label="Gross payroll" value={ugxShort(t.g)} meta={`${emps.length} staff · Sept 2026`} tone="brand" />
+        <StatCard Icon={Wallet} label="Gross payroll" value={ugxShort(t.g)} meta={`${emps.length} staff · ${monthLabel(month)}`} tone="brand" />
         <StatCard Icon={FileText} label="PAYE (URA)" value={ugxShort(t.paye)} meta="due by 15th" tone="accent" />
         <StatCard Icon={Building2} label="NSSF total (15%)" value={ugxShort(t.ne + t.nr)} meta={`${ugxShort(t.ne)} staff + ${ugxShort(t.nr)} co.`} tone="warning" />
         <StatCard Icon={TrendingUp} label="Advance deductions" value={ugxShort(t.adv)} meta={t.advAuto ? `${ugxShort(t.advAuto)} auto-recovered from approved advances` : "recovered this month"} tone="accent" />
@@ -5787,7 +5805,7 @@ function LedgerLive({ ctx, prevMonthLabel }) {
       </div>
       <Banner>Monthly Salary Ledger — <b>derived from employee records</b>. Gross, bank, TIN and NSSF come straight from each staff file (edit them on the employee record, not here); PAYE, NSSF and Net Pay compute automatically.{prevMonthLabel ? <> Carries forward from <b>{prevMonthLabel}</b>.</> : ""} Approved salary advances are recovered here per their repayment schedule. Use <b>Add column</b> for a payroll allowance, deduction or note.</Banner>
       <Card>
-        <CardHead title="Monthly Salary Ledger — September 2026" />
+        <CardHead title={`Monthly Salary Ledger — ${monthLabel(month)}${month < CURRENT_MONTH ? " (preview — not processed)" : ""}`} />
         <div style={{ display: "flex", gap: 8, flexWrap: "wrap", alignItems: "center", padding: "12px 20px", borderBottom: "1px solid var(--border)" }}>
           <Btn size="sm" onClick={() => setModal(() => (cc) => <ManagePayrollStaff ctx={cc} />)}><Users size={14} />Manage staff</Btn>
           <Input value={chequeNo} onChange={(e) => setChequeNo(e.target.value)} placeholder="Cheque No." title="Cheque number for the bank report" style={{ width: 120, padding: "6px 9px", fontSize: 12.5 }} />

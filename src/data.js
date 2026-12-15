@@ -58,8 +58,13 @@ export function statutoryNotice(from, to) {
 // calendar days up to and including their last working day. Returns the
 // employee to put on that month's payroll (or null if they shouldn't be on it).
 export function payrollEmployee(e, monthKey) {
+  // Not on payroll before they joined (a back-dated month).
+  const joined = String(e.employmentDate || "");
+  if (/^\d{4}-\d{2}/.test(joined) && joined.slice(0, 7) > monthKey) return null;
   if (!isExited(e)) return e;
   const exit = String(e.exitDate || "");
+  // Left after this month (a back-dated month): paid in full for it.
+  if (exit && exit.slice(0, 7) > monthKey) return e;
   if (!exit || exit.slice(0, 7) !== monthKey) return null;
   const [y, mo, d] = exit.split("-").map(Number);
   const dim = new Date(y, mo, 0).getDate();
