@@ -5444,6 +5444,7 @@ function StaffSalaries({ ctx }) {
 // One row per year (newest first), twelve clickable month cells colour-coded by
 // status. Clicking a cell jumps the ledger to that month.
 function PayrollTracker({ runs, month, setMonth }) {
+  const isMobile = useIsMobile(700);
   const byMonth = {};
   (runs || []).forEach((r) => { byMonth[r.month] = r; });
   const processed = (runs || []).filter((r) => r.status === "Processed" || r.status === "Paid");
@@ -5458,8 +5459,8 @@ function PayrollTracker({ runs, month, setMonth }) {
   const years = []; for (let y = curY; y >= minY; y--) years.push(y);
 
   const palette = {
-    paid: ["var(--success)", "color-mix(in srgb, var(--success) 22%, var(--bg-elevated))"],
-    processed: ["var(--info)", "color-mix(in srgb, var(--info) 22%, var(--bg-elevated))"],
+    paid: ["var(--success)", "color-mix(in srgb, var(--success) 26%, var(--bg-elevated))"],
+    processed: ["var(--info)", "color-mix(in srgb, var(--info) 28%, var(--bg-elevated))"],
     current: ["var(--warning)", "color-mix(in srgb, var(--warning) 26%, var(--bg-elevated))"],
     none: ["var(--muted)", "color-mix(in srgb, var(--muted) 14%, var(--bg-elevated))"],
     future: ["var(--muted)", "transparent"],
@@ -5488,7 +5489,34 @@ function PayrollTracker({ runs, month, setMonth }) {
         </span>
       </div>
       <div style={{ padding: "14px 18px", overflowX: "auto" }}>
-        <div style={{ minWidth: 560 }}>
+        {isMobile ? (
+          // Phones: each year as month tiles (4 per row) so every month is visible.
+          years.map((y) => (
+            <div key={y} style={{ marginBottom: 12 }}>
+              <div style={{ fontSize: 12.5, fontWeight: 700, color: "var(--text)", marginBottom: 6 }}>{y}</div>
+              <div style={{ display: "grid", gridTemplateColumns: "repeat(4, 1fr)", gap: 6 }}>
+                {Array.from({ length: 12 }, (_, i) => {
+                  const key = `${y}-${String(i + 1).padStart(2, "0")}`;
+                  const st = stateOf(key);
+                  const [fg, bg] = palette[st];
+                  const selected = key === month;
+                  return (
+                    <button key={i} onClick={() => setMonth(key)}
+                      style={{ minHeight: 46, borderRadius: 8, cursor: "pointer", background: bg, color: fg, padding: "5px 4px",
+                        border: selected ? "2px solid var(--brand)" : `1px solid ${st === "paid" || st === "processed" ? fg : "var(--border)"}`,
+                        display: "flex", flexDirection: "column", alignItems: "center", justifyContent: "center", gap: 2 }}>
+                      <span style={{ fontSize: 11, fontWeight: 600, color: "var(--text-2)" }}>{monthAbbr[i]}</span>
+                      <span style={{ fontSize: 10.5, fontWeight: 700, display: "inline-flex", alignItems: "center", gap: 2 }}>
+                        {st === "paid" ? <><Check size={11} strokeWidth={3} />Paid</> : st === "processed" ? <><Check size={11} strokeWidth={3} />Processed</> : st === "current" ? "Draft" : "\u00a0"}
+                      </span>
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+          ))
+        ) : (
+        <div style={{ minWidth: 760 }}>
           {/* month header */}
           <div style={{ display: "grid", gridTemplateColumns: "48px repeat(12, 1fr)", gap: 5, marginBottom: 6 }}>
             <div />
@@ -5508,16 +5536,18 @@ function PayrollTracker({ runs, month, setMonth }) {
                   <button key={i} onClick={() => setMonth(key)} title={title}
                     style={{
                       height: 30, borderRadius: 7, cursor: "pointer", fontSize: 10.5, fontWeight: 700, color: fg,
-                      background: bg, border: selected ? `2px solid var(--brand)` : `1px solid ${st === "future" ? "var(--border)" : bg}`,
-                      display: "grid", placeItems: "center", transition: "transform .1s",
+                      background: bg, border: selected ? `2px solid var(--brand)` : `1px solid ${st === "paid" || st === "processed" ? fg : st === "future" ? "var(--border)" : bg}`,
+                      display: "flex", alignItems: "center", justifyContent: "center", gap: 3, padding: "0 4px", whiteSpace: "nowrap", overflow: "hidden", transition: "transform .1s",
                     }}>
-                    {st === "paid" ? "✓" : st === "processed" ? "•" : st === "current" ? "…" : ""}
+                    {/* Each processed month is labelled, not just coloured. */}
+                    {st === "paid" ? <><Check size={12} strokeWidth={3} />Paid</> : st === "processed" ? <><Check size={12} strokeWidth={3} />Processed</> : st === "current" ? "Draft" : ""}
                   </button>
                 );
               })}
             </div>
           ))}
         </div>
+        )}
         {/* legend */}
         <div style={{ display: "flex", gap: 16, flexWrap: "wrap", marginTop: 12 }}>
           {legend.map(([label, st]) => {
