@@ -6,6 +6,7 @@
 import { Router } from "express";
 import { query } from "../db.js";
 import { requireAuth } from "../middleware/auth.js";
+import { DEFAULT_SIGNATORIES } from "../signatures.js";
 import { liveRole, permits, resetRolesCache } from "./crud.js";
 import { audit } from "../security/ids.js";
 
@@ -14,10 +15,26 @@ router.use(requireAuth);
 
 const KEY = "app";
 
+// Signature images go only to the roles that produce signed documents (Admin,
+// HR, Finance). Staff get the signatories' names and titles without them.
+// A signatory with no image saved gets the built-in one for that person.
+const isSigImage = (v) => typeof v === "string" && /^data:image\/(png|jpe?g);base64,/i.test(v);
+const HONORIFICS = new Set(["dr", "mr", "mrs", "ms", "eng", "engr", "prof", "hon"]);
+const nameKey = (n) => String(n || "").toLowerCase().replace(/[^a-z\s]/g, " ").split(/\s+/).filter((t) => t && !HONORIFICS.has(t)).sort().join("");
+const SIGNING_ROLES = new Set(["admin", "hr", "finance"]);
 router.get("/", async (req, res, next) => {
   try {
     const { rows } = await query(`SELECT value FROM settings WHERE key = $1`, [KEY]);
-    res.json(rows.length ? rows[0].value : {});
+    const value = rows.length ? rows[0].value || {} : {};
+    const saved = Array.isArray(value.signatories) && value.signatories.some((x) => x && String(x.name || "").trim());
+    const list = (saved ? value.signatories : DEFAULT_SIGNATORIES).map((x) => {
+      if (!x || typeof x !== "object") return x;
+      if (!SIGNING_ROLES.has(req.user.role)) { const { signature, ...rest } = x; return rest; }
+      if (isSigImage(x.signature)) return x;
+      const d = DEFAULT_SIGNATORIES.find((y) => nameKey(y.name) === nameKey(x.name));
+      return d ? { ...x, signature: d.signature } : x;
+    });
+    res.json({ ...value, signatories: list });
   } catch (e) { next(e); }
 });
 

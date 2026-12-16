@@ -107,6 +107,21 @@ async function seesPay(req) {
   if (!isMgmt(req) || req.user.role === "admin") return isMgmt(req);
   return permits(await liveRole(req.user.role), ["modules", "payroll"]);
 }
+// Personal details are HR data: management roles without the Employees module
+// (e.g. Finance) get only what their work needs — name, job, contacts, bank
+// details, leave balances — never ID numbers, birth dates, family, health,
+// religion, history or documents. Everyone always sees their own full record.
+async function seesPersonal(req) {
+  if (!isMgmt(req) || req.user.role === "admin") return isMgmt(req);
+  return permits(await liveRole(req.user.role), ["modules", "employees"]);
+}
+const WORK_FIELDS = ["id", "firstName", "lastName", "jobTitle", "position", "department", "status", "email", "phone", "phone2",
+  "gender", "roleId", "role", "isSupervisor", "supervisorIds", "contractType", "employmentDate", "exitDate", "exitType", "payrollExcluded",
+  "bankName", "bankAccount", "bankBranch", "bankDetails", "annualUsed", "sickUsed", "station", "site", "photo"];
+function stripPersonal(rec, empId) {
+  if (!rec || rec.id === empId) return rec;
+  return Object.fromEntries(WORK_FIELDS.filter((k) => k in rec).map((k) => [k, rec[k]]));
+}
 function stripPay(rec, empId) {
   if (!rec || rec.id === empId) return rec;
   const { grossSalary, custom, ...rest } = rec;
@@ -545,8 +560,34 @@ const STAFF_UPDATE_FIELDS = {
     "profileDraft", "profileStatus", "profileSubmittedAt", "profileUpdatedAt", "profileChanges",
   ]),
   leave: new Set(["returnedAt"]),
-  attendance: null,
+  // Staff never edit a clock-in after it is recorded (times and places are
+  // evidence); HR & Admin correct attendance when needed.
 };
+
+// What a staff member's own new request may contain. Leave and advance
+// requests always start as Pending with no decision recorded — only HR &
+// Admin (or Finance for advances) decide them. A clock-in is stamped with the
+// server's date and time (Kampala), so a phone's clock can't back-date it.
+const kampalaNow = () => {
+  const parts = Object.fromEntries(new Intl.DateTimeFormat("en-GB", { timeZone: "Africa/Kampala", year: "numeric", month: "2-digit", day: "2-digit", hour: "2-digit", minute: "2-digit", hourCycle: "h23" })
+    .formatToParts(new Date()).map((p) => [p.type, p.value]));
+  return { date: `${parts.year}-${parts.month}-${parts.day}`, time: `${parts.hour}:${parts.minute}` };
+};
+function staffCreateRules(table, body) {
+  const today = kampalaNow().date;
+  if (table === "leave") {
+    Object.assign(body, { status: "Pending", requestedAt: today, decidedBy: "", decidedAt: "", decisionNote: "", returnedAt: "" });
+    delete body.approvedBy; delete body.approvedAt;
+  } else if (table === "advances") {
+    Object.assign(body, { status: "Pending", requestedAt: today, decidedBy: "", decidedAt: "", approvedAmount: null, approvedMonths: null, startMonth: "", note: "" });
+    ["disbursed", "disbursedAt", "disbursedBy", "recovered", "paidAt"].forEach((k) => delete body[k]);
+  } else if (table === "attendance") {
+    const now = kampalaNow();
+    Object.assign(body, { date: now.date, clockIn: now.time, clockOut: "", overtime: 0 });
+    if (!["Present", "Field"].includes(body.status)) body.status = "Field";
+    ["approved", "approvedBy", "manual", "editedBy", "editedAt"].forEach((k) => delete body[k]);
+  }
+}
 
 const owns = (table, rec, empId) => {
   const f = OWN_FIELD[table];
@@ -804,6 +845,7 @@ export function crudRouter(table) {
       if (table === "requisitions") recs = recs.map(stripReqDocs);
       if (table === "employees") recs = recs.map(stripEmpDocs);
       if (table === "employees" && isMgmt(req) && !(await seesPay(req))) recs = recs.map((r) => stripPay(r, req.user.empId));
+      if (table === "employees" && isMgmt(req) && !(await seesPersonal(req))) recs = recs.map((r) => stripPersonal(r, req.user.empId));
       res.json(recs);
     } catch (e) { next(e); }
   });
@@ -819,6 +861,7 @@ export function crudRouter(table) {
         else return res.status(403).json({ error: "You do not have permission to view this record." });
       }
       if (table === "employees" && isMgmt(req) && !(await seesPay(req))) rec = stripPay(rec, req.user.empId);
+      if (table === "employees" && isMgmt(req) && !(await seesPersonal(req))) rec = stripPersonal(rec, req.user.empId);
       if (!isMgmt(req)) {
         const empId = req.user.empId;
         if (table === "payroll_runs") rec = shapeForStaff(table, rec, empId);
@@ -843,6 +886,7 @@ export function crudRouter(table) {
       if (!(await mgmtFor(req, table, "write"))) {
         if (!STAFF_CREATE.has(table)) return res.status(403).json({ error: "You do not have permission to create this record." });
         body[OWN_FIELD[table]] = req.user.empId; // force the new row to belong to the caller
+        staffCreateRules(table, body);            // requests start pending; clock-ins are server-timed
       }
       if (table === "attendance" && body.lat != null) {
         await holdKeyLock("clockin:" + (body.empId || ""), res);

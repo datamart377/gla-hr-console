@@ -7,7 +7,8 @@
    are loaded on demand — they read COMPANY/SIGNATORIES from here.
    ------------------------------------------------------------------------- */
 
-import { DEFAULT_SIGNATURE, KIMULI_SIGNATURE } from "./signatureDefault.js";
+// Signature images are not bundled into the app: the server sends them (with
+// /api/settings) only to the roles that produce signed documents.
 
 // Company letterhead text. Mutated in place by setReportCompany so every module
 // that imported the object reference sees the current values.
@@ -40,8 +41,8 @@ export function setReportCompany(c) {
 //   SIGNATORIES          — general documents (statements, POs, reports)
 //   PAYROLL_SIGNATORIES  — payroll payments (everyone, in Settings order)
 const DEFAULT_SIGNATORIES = [
-  { name: "Abu-Baker Nsubuga", title: "Director, Engineering", contact: "+256772413777", email: "abubaker.nsubuga@glassociates.co.ug", scope: "all", signature: DEFAULT_SIGNATURE },
-  { name: "Dr. Kimuli Ismail", title: "Managing Director", contact: "256701506063", scope: "payroll", signature: KIMULI_SIGNATURE },
+  { name: "Abu-Baker Nsubuga", title: "Director, Engineering", contact: "+256772413777", email: "abubaker.nsubuga@glassociates.co.ug", scope: "all", signature: "" },
+  { name: "Dr. Kimuli Ismail", title: "Managing Director", contact: "256701506063", scope: "payroll", signature: "" },
 ];
 export let ALL_SIGNATORIES = DEFAULT_SIGNATORIES;
 export let SIGNATORIES = DEFAULT_SIGNATORIES.filter((s) => s.scope !== "payroll");
