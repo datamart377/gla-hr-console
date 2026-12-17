@@ -888,7 +888,18 @@ export function crudRouter(table) {
         body[OWN_FIELD[table]] = req.user.empId; // force the new row to belong to the caller
         staffCreateRules(table, body);            // requests start pending; clock-ins are server-timed
       }
-      if (table === "attendance" && body.lat != null) {
+      if (table === "attendance") {
+        // Every clock-in carries a real GPS reading — the app has no other way
+        // to record attendance, so a request without one is refused.
+        const lat = Number(body.lat), lng = Number(body.lng);
+        if (body.lat == null || body.lng == null || !Number.isFinite(lat) || !Number.isFinite(lng) || Math.abs(lat) > 90 || Math.abs(lng) > 180 || (lat === 0 && lng === 0)) {
+          return res.status(400).json({ error: "A clock-in needs your location. Switch on location (GPS) and try again." });
+        }
+        body.lat = lat; body.lng = lng;
+        // Your own clock-in (any role) is timed by the server, not the device.
+        if (body.empId === req.user.empId) { const now = kampalaNow(); body.date = now.date; body.clockIn = now.time; }
+        // Who recorded it, for the audit trail.
+        body.recordedBy = req.user.email || ""; body.recordedAt = new Date().toISOString();
         await holdKeyLock("clockin:" + (body.empId || ""), res);
         const repeat = await findRepeatClockIn(body);
         if (repeat) return res.status(200).json({ ...repeat, duplicate: true });
