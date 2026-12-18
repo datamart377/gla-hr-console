@@ -5604,6 +5604,8 @@ function PayrollRunBar({ month, setMonth, months, run, cur, canProcess, onProces
     title: "Staff Bank Payment Schedule Report",
     subtitle: `${monthLabel(run.month)} · net salaries payable`,
     meta: [...(cheque ? [`Cheque No: ${cheque}`] : []), `Total net payable: UGX ${fmtN(rowsPaid.reduce((s, r) => s + r.net, 0))}`],
+    qr: [`Month paid: ${monthLabel(run.month)}`, `Cheque No: ${cheque || "not recorded"}`, `Net payable: UGX ${fmtN(rowsPaid.reduce((s, r) => s + r.net, 0))}`,
+      run.status === "Paid" ? `Status: Paid ${fmtDate(run.paidAt)}` : `Status: Processed, awaiting payment`],
     head: ["#", "Name", "Account Number", "Bank", "Branch", "Net Pay (UGX)"],
     body: rowsPaid.map((r, i) => [i + 1, r.name, r.bankAccount || "", r.bankName || "", r.bankBranch || "", fmtN(r.net)])
       .concat([["", "TOTAL NET PAYABLE", "", "", "", fmtN(rowsPaid.reduce((s, r) => s + r.net, 0))]]),
@@ -5810,6 +5812,7 @@ function LedgerLive({ ctx, prevMonthLabel, month = CURRENT_MONTH }) {
     title: "Staff Bank Payment Schedule Report",
     subtitle: `${monthLabel(month)} · net salaries payable`,
     meta: [...(chequeNo ? [`Cheque No: ${chequeNo}`] : []), `Total net payable: UGX ${fmtN(pdfEmps.reduce((s, e) => s + ledgerNet(e, cols), 0))}`, ...bankStatusMeta(rec)],
+    qr: [`Month paid: ${monthLabel(month)}`, `Cheque No: ${chequeNo || "not recorded"}`, `Net payable: UGX ${fmtN(pdfEmps.reduce((s, e) => s + ledgerNet(e, cols), 0))}`, "Status: Draft (not processed)"],
     head: ["#", "Name", "Account Number", "Bank", "Branch", "Net Pay (UGX)"],
     body: pdfEmps.map((e, i) => [i + 1, fullName(e), e.bankAccount || "", e.bankName || "", e.bankBranch || "", fmtN(ledgerNet(e, cols))])
       .concat([["", "TOTAL NET PAYABLE", "", "", "", fmtN(pdfEmps.reduce((s, e) => s + ledgerNet(e, cols), 0))]]),
@@ -6139,6 +6142,7 @@ function SupplierSnapshot({ run, ctx, kind }) {
     title: K.bankTitle,
     subtitle: `Schedule date: ${fmtDate(run.scheduleDate)} · net payable to ${K.many}`,
     meta: [`Processed by ${run.processedBy || "HR"} · ${fmtDate(run.processedAt)}`, `Cheque No: ${cheque || "__________________________"}`, `Total net payable: UGX ${fmtN(t.net)}`, ...bankStatusMeta(rec)],
+    qr: [`Payment date: ${fmtDate(run.scheduleDate)} (${monthLabel(String(run.scheduleDate || "").slice(0, 7) || CURRENT_MONTH)})`, `Cheque No: ${cheque || "not recorded"}`, `Net payable: UGX ${fmtN(t.net)}`, `Status: Processed ${fmtDate(run.processedAt)}`],
     head: ["#", K.One, "Account Number", "Bank", "Branch", "Net Pay (UGX)"],
     body: rows.map((r) => [r.no, r.name, r.bankAccount || "", r.bankName || "", r.bankBranch || "", fmtN(r.net)])
       .concat([["", "TOTAL NET PAYABLE", "", "", "", fmtN(t.net)]]),
@@ -6598,6 +6602,7 @@ function SupplierDraft({ ctx, date, setDate, kind }) {
     title: K.bankTitle,
     subtitle: `Schedule date: ${fmtDate(date)} · net payable to ${K.many}`,
     meta: [`Cheque No: ${chequeNo || "__________________________"}`, `Total net payable: UGX ${fmtN(t.net)}`, ...bankStatusMeta(rec)],
+    qr: [`Payment date: ${fmtDate(date)} (${monthLabel(String(date || "").slice(0, 7) || CURRENT_MONTH)})`, `Cheque No: ${chequeNo || "not recorded"}`, `Net payable: UGX ${fmtN(t.net)}`, "Status: Draft (not processed)"],
     head: ["#", K.One, "Account Number", "Bank", "Branch", "Net Pay (UGX)"],
     body: payable.map((r, i) => [i + 1, r.name, r.bankAccount || "", r.bankName || "", r.bankBranch || "", fmtN(r.net)])
       .concat([["", "TOTAL NET PAYABLE", "", "", "", fmtN(t.net)]]),

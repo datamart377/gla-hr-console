@@ -325,12 +325,12 @@ function runTable(doc, { head, body, startY, guard, columnStyles }) {
 }
 
 /* --------------------------- single-table report ------------------------- */
-export function downloadReportPdf({ filename, eyebrow = "Report", title, subtitle, head, body, orientation = "portrait", meta = [], signatories = null }) {
+export function downloadReportPdf({ filename, eyebrow = "Report", title, subtitle, head, body, orientation = "portrait", meta = [], signatories = null, qr = [] }) {
   const doc = newDoc({ orientation, unit: "pt", format: "a4" });
   const guard = letterheadGuard();
   const reference = refCode();
   let y = drawLetterhead(doc);
-  drawTopRightQR(doc, reportQrText({ title, subtitle, reference, generated: todayLong() }));
+  drawTopRightQR(doc, reportQrText({ title, subtitle, reference, generated: todayLong(), extra: qr }), qr && qr.length ? 84 : 76);
   y = drawTitleBlock(doc, y, { eyebrow, title, subtitle, meta, reference });
   y = runTable(doc, { head, body, startY: y, guard, columnStyles: numericColumnStyles(head, body) });
 
@@ -449,7 +449,9 @@ function drawVoucherSignRow(doc, startY, cols, slots) {
 // Draw a QR code as crisp vector squares (no raster image).
 function drawQR(doc, text, x, y, size) {
   try {
-    const qr = qrcode(0, "M");
+    // Longer payloads use the lighter error-correction level so the code
+    // stays coarse enough to scan from print or a phone screen.
+    const qr = qrcode(0, String(text || "").length > 160 ? "L" : "M");
     qr.addData(String(text || ""));
     qr.make();
     const n = qr.getModuleCount();
@@ -467,9 +469,9 @@ function drawQR(doc, text, x, y, size) {
 // space beside the letterhead banner). Encodes the voucher's key details.
 // A verification QR in the top-right corner (beside the letterhead banner),
 // used on every printable PDF: reports, the staff document, and the voucher.
-function drawTopRightQR(doc, qrText) {
+function drawTopRightQR(doc, qrText, size = 76) {
   const pageW = doc.internal.pageSize.getWidth();
-  const size = 76, pad = 8;
+  const pad = 8;
   const x = pageW - MARGIN - size, y = 34;
   // White quiet-zone behind the code so scanners can read it reliably.
   doc.setFillColor(255, 255, 255);
@@ -480,8 +482,14 @@ function drawTopRightQR(doc, qrText) {
 }
 
 // Verification payload for a standard report / document PDF.
-function reportQrText({ title, subtitle, reference, generated }) {
+// `extra` lines (e.g. month paid, cheque no., net payable) are what a reader
+// sees when they scan the code to check the document.
+function reportQrText({ title, subtitle, reference, generated, extra = [] }) {
   const emailLine = (COMPANY.lines || []).find((l) => /email/i.test(l)) || "";
+  const lines = Array.isArray(extra) ? extra.filter(Boolean) : [];
+  // With payment details the code stays short enough to scan easily: the
+  // reference already carries the date, so the generated date and email go.
+  if (lines.length) return [COMPANY.name, title || "Document", ...lines, `Ref: ${reference}`].filter(Boolean).join("\n");
   return [
     COMPANY.name,
     title || "Document",
