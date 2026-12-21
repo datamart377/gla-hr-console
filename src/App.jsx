@@ -458,7 +458,7 @@ export default function App() {
     if (!isLive) { await reload(); setLoading(false); return; }
     if (!hasToken()) { setLoading(false); return; }
     let u = null;
-    for (const wait of [0, 1500, 4000, 8000]) {
+    for (const wait of [0, 3000]) {               // each try already retries twice (httpClient)
       if (wait) await new Promise((r) => setTimeout(r, wait));
       if (!hasToken()) break;                  // the server ended the session (401)
       try { u = await authApi.me(); break; } catch { /* network / server busy — retry */ }

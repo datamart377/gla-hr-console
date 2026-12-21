@@ -38,29 +38,52 @@ const tokenExpiry = () => {
   try { const p = JSON.parse(atob(t.split(".")[1])); return p && p.exp ? p.exp * 1000 : null; } catch { return null; }
 };
 
-async function request(method, path, body) {
+// Mobile data (MTN, Airtel) drops and stalls connections more than office
+// Wi-Fi, so requests are made resilient:
+//   • every request has a time limit, so a stalled connection doesn't hang;
+//   • reads (GET) are retried automatically — twice, after a short pause — on
+//     a dropped/stalled connection, a cut-off response, or a gateway error
+//     while the server restarts (502/503/504);
+//   • writes are never retried automatically (that could save something
+//     twice); the person sees a clear message and the form stays open.
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+const NET_MSG = () => (typeof navigator !== "undefined" && navigator.onLine === false
+  ? "You're offline. Check your internet connection and try again — nothing was lost on this screen."
+  : "Couldn't reach the server (the connection dropped or the system is restarting after an update). Wait a moment and try again — nothing was lost on this screen.");
+const netError = (msg) => { const e = new Error(msg || NET_MSG()); e.network = true; return e; };
+
+async function requestOnce(method, path, body) {
   const headers = { "Content-Type": "application/json" };
   const token = getToken();
   if (token) headers.Authorization = `Bearer ${token}`;
-  let res;
+  const ctrl = typeof AbortController !== "undefined" ? new AbortController() : null;
+  const limitMs = method === "GET" ? 45000 : 60000;
+  const timer = ctrl ? setTimeout(() => ctrl.abort(), limitMs) : null;
+  let res, text;
   try {
     res = await fetch(`${API_BASE}${path}`, {
       method,
       headers,
       cache: "no-store", // always live data — never a browser-cached copy
       body: body != null ? JSON.stringify(body) : undefined,
+      ...(ctrl ? { signal: ctrl.signal } : {}),
     });
+    text = res.status === 204 ? "" : await res.text();
   } catch (err) {
-    // No answer at all (weak signal, offline, or the server restarting during
-    // an update): say so plainly instead of the browser's "Failed to fetch".
-    const e = new Error(typeof navigator !== "undefined" && navigator.onLine === false
-      ? "You're offline. Check your internet connection and try again — nothing was lost on this screen."
-      : "Couldn't reach the server (the connection dropped or the system is restarting after an update). Wait a moment and try again — nothing was lost on this screen.");
-    e.network = true;
-    throw e;
-  }
+    // No answer, or the answer was cut off (weak signal, offline, a stalled
+    // connection, or the server restarting during an update).
+    throw netError(err && err.name === "AbortError"
+      ? "The connection is too slow or stalled — the server didn't answer in time. Try again in a moment — nothing was lost on this screen."
+      : undefined);
+  } finally { if (timer) clearTimeout(timer); }
   if (res.status === 204) return null;
-  const payload = await res.json().catch(() => ({}));
+  if ([502, 503, 504].includes(res.status)) {
+    const e = netError("The system is restarting or busy. Wait a moment and try again — nothing was lost on this screen.");
+    e.status = res.status; throw e;
+  }
+  let payload;
+  try { payload = text ? JSON.parse(text) : {}; }
+  catch { if (res.ok) throw netError(); payload = {}; } // a cut-off answer is never treated as data
   if (!res.ok) {
     // A 401 on a normal (non-auth) request means the session is gone (expired,
     // revoked, or the signing key rotated). Clear it and let the app sign out.
@@ -72,9 +95,21 @@ async function request(method, path, body) {
       setToken(null);
       try { window.dispatchEvent(new CustomEvent("ihrsm:session-expired", { detail: { message: payload.error } })); } catch { /* ignore */ }
     }
-    throw new Error(payload.error || `Request failed (${res.status})`);
+    const e = new Error(payload.error || `Request failed (${res.status})`); e.status = res.status;
+    throw e;
   }
   return payload;
+}
+
+async function request(method, path, body) {
+  const retries = method === "GET" ? [1200, 3500] : [];
+  for (let i = 0; ; i++) {
+    try { return await requestOnce(method, path, body); }
+    catch (e) {
+      if (!e.network || i >= retries.length) throw e;
+      await sleep(retries[i]);
+    }
+  }
 }
 
 // A CRUD surface matching makeCrud() in the mock client.
