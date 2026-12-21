@@ -651,7 +651,7 @@ export function downloadQuotationPdf(q) {
   const vcell = (v, bold) => ({ content: v || "—", styles: { fontStyle: bold ? "bolditalic" : "italic" } });
   const details = [
     [{ content: "Quote to:", styles: kcell }, vcell(q.client, true)],
-    [{ content: "Scope of works", styles: kcell }, vcell(q.scope)],
+    [{ content: "Scope of works (Supplies/Services)", styles: kcell }, vcell(q.scope)],
     [{ content: "Location:", styles: kcell }, vcell(q.sites)],
     [{ content: "Attn:", styles: kcell }, vcell(q.attn)],
     [{ content: "Our Ref", styles: kcell }, vcell(rev ? `${q.quoteNo} — Revision ${rev}` : ref, true)],
@@ -660,7 +660,7 @@ export function downloadQuotationPdf(q) {
     [{ content: "Quote validity", styles: kcell }, vcell(`${Number(q.validityDays) || 30} calendar days (valid until ${voDate(validUntil)})`, true)],
     [{ content: "Currency", styles: kcell }, vcell(CURRENCY_WORDS[cur] || cur)],
   ];
-  y = runTable(doc, { body: details, startY: y + 2, guard, columnStyles: { 0: { cellWidth: 130 } } });
+  y = runTable(doc, { body: details, startY: y + 2, guard, columnStyles: { 0: { cellWidth: 168 } } });
 
   // Items.
   const head = ["No", "Description & Specification", "Item", "Qty", "Rate", "Sub total", `${rate}% VAT`, "Sub total"];

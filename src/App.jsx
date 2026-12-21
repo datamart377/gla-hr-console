@@ -7226,7 +7226,7 @@ function excelQuote(ctx, raw) {
     subtitle: `${quoteRef(q)} · ${q.client || ""}`,
     meta: [
       `Quote to: ${q.client || "—"}${q.attn ? "    Attn: " + q.attn : ""}`,
-      `Scope of works: ${q.scope || "—"}`,
+      `Scope of works (Supplies/Services): ${q.scope || "—"}`,
       `Location: ${q.sites || "—"}`,
       ...(q.revision ? [`Revision: Rev. ${q.revision}${q.revisionReason ? ` — ${q.revisionReason}` : ""}. Supersedes all earlier versions of ${q.quoteNo}.`] : []),
       `Our Ref: ${q.revision ? `${q.quoteNo} — Revision ${q.revision}` : (q.quoteNo || "—")}    Date: ${fmtDate(q.date)}    Quote validity: ${q.validityDays} calendar days (to ${fmtDate(quoteValidUntil(q))})    Currency: ${QUOTE_CURRENCY_WORDS[cur] || cur}`,
@@ -8128,7 +8128,7 @@ function QuotationForm({ ctx, id, copyOf, reviseOf, clientId: presetClientId }) 
                 options={[{ value: "", label: "— select client —" }, ...clientOpts.map((c) => ({ value: c.id, label: c.status === "Inactive" ? `${c.name} (inactive)` : c.name }))]} />
             </Field>
             <Field label="Attn" required hint="The person at the client this quotation is addressed to"><Input value={f.attn} onChange={set("attn")} placeholder={selClient && selClient.contactPerson ? selClient.contactPerson : "Contact person"} /></Field>
-            <Field label="Scope of works" full><Input value={f.scope} onChange={set("scope")} placeholder="e.g. Repairs to Peripheral area Lighting" /></Field>
+            <Field label="Scope of works (Supplies/Services)" full><Input value={f.scope} onChange={set("scope")} placeholder="e.g. Repairs to Peripheral area Lighting" /></Field>
             <Field label="Location" full hint={selClient && selClient.sites.length ? `${selClient.name} locations: ${selClient.sites.join(", ")}` : undefined}><Input list="gla-quote-sites" value={f.sites} onChange={set("sites")} placeholder="e.g. SUL Mayuge" /><datalist id="gla-quote-sites">{(selClient ? selClient.sites : []).map((x) => <option key={x} value={x} />)}</datalist></Field>
             <Field label="Our Ref" required hint={f.previousId ? `Same reference — printed as ${f.quoteNo} Rev. ${f.revision}` : "Continues the Gla/NNN/YY series"}><Input value={f.quoteNo} disabled={!!f.previousId} onChange={set("quoteNo")} /></Field>
             {f.previousId && <Field label="What changed in this revision?" required full hint="Printed on the quotation"><Input value={f.revisionReason} onChange={set("revisionReason")} placeholder="e.g. 5% discount agreed with client; item 3 quantity revised" /></Field>}
@@ -8243,7 +8243,7 @@ function QuotationPreview({ ctx, q: raw }) {
   const ink = "var(--text)", body = "var(--text-2)", line = "1px solid var(--border)";
   const kv = (k, v, strong) => (
     <div style={{ display: "flex", borderBottom: line }}>
-      <div style={{ width: 150, minWidth: 130, textAlign: "right", padding: "6px 10px", fontWeight: 700, fontSize: 12.5, color: ink, background: "var(--surface-2)" }}>{k}</div>
+      <div style={{ width: 220, minWidth: 130, flexShrink: 0, textAlign: "right", padding: "6px 10px", fontWeight: 700, fontSize: 12.5, color: ink, background: "var(--surface-2)" }}>{k}</div>
       <div style={{ flex: 1, padding: "6px 10px", fontSize: 12.5, fontStyle: "italic", fontWeight: strong ? 700 : 400, color: body }}>{v || "—"}</div>
     </div>
   );
@@ -8288,7 +8288,7 @@ function QuotationPreview({ ctx, q: raw }) {
           <div style={{ fontWeight: 800, fontSize: 20, letterSpacing: ".04em", color: ink }}>QUOTATION</div>
         </div>
         <div style={{ border: "1px solid var(--border)", borderRadius: 8, overflow: "hidden", marginBottom: 16 }}>
-          {kv("Quote to:", q.client, true)}{kv("Scope of works", q.scope)}{kv("Location:", q.sites)}{kv("Attn:", q.attn)}
+          {kv("Quote to:", q.client, true)}{kv("Scope of works (Supplies/Services)", q.scope)}{kv("Location:", q.sites)}{kv("Attn:", q.attn)}
           {kv("Our Ref", q.revision ? `${q.quoteNo} — Revision ${q.revision}` : q.quoteNo, true)}{q.revision > 0 && kv("Revision", `Rev. ${q.revision}${q.revisionReason ? ` — ${q.revisionReason}` : ""}`)}{kv("Date", fmtDateLong(q.date))}{kv("Quote validity", `${q.validityDays} calendar days (valid until ${fmtDate(quoteValidUntil(q))})`, true)}{kv("Currency", QUOTE_CURRENCY_WORDS[cur] || cur)}
         </div>
         <div style={{ overflowX: "auto" }}>
