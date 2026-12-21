@@ -42,12 +42,23 @@ async function request(method, path, body) {
   const headers = { "Content-Type": "application/json" };
   const token = getToken();
   if (token) headers.Authorization = `Bearer ${token}`;
-  const res = await fetch(`${API_BASE}${path}`, {
-    method,
-    headers,
-    cache: "no-store", // always live data — never a browser-cached copy
-    body: body != null ? JSON.stringify(body) : undefined,
-  });
+  let res;
+  try {
+    res = await fetch(`${API_BASE}${path}`, {
+      method,
+      headers,
+      cache: "no-store", // always live data — never a browser-cached copy
+      body: body != null ? JSON.stringify(body) : undefined,
+    });
+  } catch (err) {
+    // No answer at all (weak signal, offline, or the server restarting during
+    // an update): say so plainly instead of the browser's "Failed to fetch".
+    const e = new Error(typeof navigator !== "undefined" && navigator.onLine === false
+      ? "You're offline. Check your internet connection and try again — nothing was lost on this screen."
+      : "Couldn't reach the server (the connection dropped or the system is restarting after an update). Wait a moment and try again — nothing was lost on this screen.");
+    e.network = true;
+    throw e;
+  }
   if (res.status === 204) return null;
   const payload = await res.json().catch(() => ({}));
   if (!res.ok) {
