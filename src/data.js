@@ -485,7 +485,7 @@ export function normalizePurchaseOrder(po = {}) {
     chequeNo: po.chequeNo || "",
     chequeBank: po.chequeBank || "",
     chequeBankOther: po.chequeBankOther || "",
-    date: po.date || new Date().toISOString().slice(0, 10),
+    date: po.date || localYmd(),
     currency: po.currency || "UGX",
     vatMode: po.vatMode || "inclusive",
     vatRate: Number(po.vatRate ?? 18),
@@ -578,7 +578,7 @@ export function normalizeQuotation(q = {}) {
     attn: q.attn || "",
     scope: q.scope || "",
     sites: q.sites || "",
-    date: q.date || new Date().toISOString().slice(0, 10),
+    date: q.date || localYmd(),
     validityDays: Number(q.validityDays) > 0 ? Number(q.validityDays) : 30,
     currency: q.currency || "UGX",
     vatRate: q.vatRate === 0 || q.vatRate === "0" ? 0 : Number(q.vatRate ?? 18) || 18,
@@ -646,8 +646,8 @@ export function quoteTotals(q) {
   return { lines, items: lines.filter((l) => !l.section), hasSections, sub, lineVat, lineTotal, discount, discountLabel, netSub, vat, grand: netSub + vat, rate };
 }
 // Valid-until date and whether an unanswered quote has lapsed.
-export const quoteValidUntil = (q) => { const d = new Date((q.date || "") + "T00:00:00"); if (isNaN(d)) return ""; d.setDate(d.getDate() + (Number(q.validityDays) || 30)); return d.toISOString().slice(0, 10); };
-export const quoteDisplayStatus = (q, today = new Date().toISOString().slice(0, 10)) => (q.supersededBy ? "superseded" : q.status === "sent" && quoteValidUntil(q) && quoteValidUntil(q) < today ? "expired" : q.status);
+export const quoteValidUntil = (q) => { const d = new Date((q.date || "") + "T00:00:00"); if (isNaN(d)) return ""; d.setDate(d.getDate() + (Number(q.validityDays) || 30)); return localYmd(d); };
+export const quoteDisplayStatus = (q, today = localYmd()) => (q.supersededBy ? "superseded" : q.status === "sent" && quoteValidUntil(q) && quoteValidUntil(q) < today ? "expired" : q.status);
 // Next reference, continuing the Gla/NNN/YY series from the highest one used.
 export function nextQuoteNumber(existing = []) {
   const yy = String(new Date().getFullYear()).slice(-2);
@@ -677,7 +677,7 @@ export function normalizeCreditNote(c = {}) {
   const lines = (Array.isArray(c.lines) ? c.lines : []).map(normalizeCreditNoteLine);
   return {
     id: c.id, cnNo: c.cnNo || "", clientId: c.clientId || "", client: c.client || "", buyerTin: c.buyerTin || "", attn: c.attn || "",
-    date: c.date || new Date().toISOString().slice(0, 10), currency: c.currency || "UGX",
+    date: c.date || localYmd(), currency: c.currency || "UGX",
     lines: lines.length ? lines : [normalizeCreditNoteLine({})],
     notes: c.notes || "",
     status: CREDIT_NOTE_STATUSES.includes(c.status) ? c.status : "draft",
@@ -692,7 +692,7 @@ export function creditNoteTotals(c) {
 }
 // Credit note numbers are system-generated: the next number in the CN-NNN-YY
 // series for the issue year. Voided notes keep their number, so it's never reused.
-export function nextCreditNoteNo(existing = [], date = new Date().toISOString().slice(0, 10), exceptId = "") {
+export function nextCreditNoteNo(existing = [], date = localYmd(), exceptId = "") {
   const yy = String(date || "").slice(2, 4) || String(new Date().getFullYear()).slice(-2);
   const used = new Set((existing || []).filter((c) => c.id !== exceptId).map((c) => {
     const m = /^C[NH]-(\d+)-(\d{2})$/i.exec(String(c.cnNo || "").trim()); return m && m[2] === yy ? Number(m[1]) : 0;

@@ -15,6 +15,9 @@ import { jsPDF } from "jspdf";
 import { PDF_FONT, registerPdfFonts } from "./pdfFonts.js";
 import autoTable from "jspdf-autotable";
 import qrcode from "qrcode-generator";
+// Calendar date in the user's own time zone (toISOString would give the UTC
+// date, a day early for Kampala in the small hours).
+const localYmd = (d = new Date()) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
 import { GLA_HEADER, GLA_HEADER_RATIO } from "./header.js";
 // Letterhead text + signatories live in a tiny dependency-free module so the
 // app can import them without loading jsPDF. Re-exported here for compatibility.
@@ -472,7 +475,8 @@ function drawQR(doc, text, x, y, size) {
 function drawTopRightQR(doc, qrText, size = 76) {
   const pageW = doc.internal.pageSize.getWidth();
   const pad = 8;
-  const x = pageW - MARGIN - size, y = 34;
+  // A larger code grows upwards, so its label never reaches the letterhead rule.
+  const x = pageW - MARGIN - size, y = 34 - Math.max(0, size - 84);
   // White quiet-zone behind the code so scanners can read it reliably.
   doc.setFillColor(255, 255, 255);
   doc.rect(x - pad, y - pad, size + pad * 2, size + pad * 2, "F");
@@ -637,12 +641,29 @@ export function downloadQuotationPdf(q) {
   const ref = quoteRef(q);
   // Not approved yet (draft or awaiting HR & Admin approval) => still a draft.
   const draft = q.status === "draft" || q.status === "pending_approval";
-  const validUntil = (() => { const d = new Date((q.date || "") + "T00:00:00"); if (isNaN(d)) return ""; d.setDate(d.getDate() + (Number(q.validityDays) || 30)); return d.toISOString().slice(0, 10); })();
+  const validUntil = (() => { const d = new Date((q.date || "") + "T00:00:00"); if (isNaN(d)) return ""; d.setDate(d.getDate() + (Number(q.validityDays) || 30)); return localYmd(d); })();
   const longDate = (s) => { try { return new Date(s + "T00:00:00").toLocaleDateString("en-GB", { weekday: "long", day: "numeric", month: "long", year: "numeric" }); } catch { return voDate(s); } };
 
-  const qrText = [`${COMPANY.name} — QUOTATION`, `Ref: ${ref}`, `To: ${q.client || "-"}`, `Total: ${cur} ${voMoney(grand)}`, `Date: ${voDate(q.date)}`, `Valid until: ${voDate(validUntil)}`].join("\n");
+  // What a reader sees when they scan the code: the quotation's key details
+  // (same as the details block) and its totals. Plain ASCII punctuation only —
+  // some scanners drop characters like the em dash. Long text is shortened so
+  // the code stays easy to scan.
+  const clip = (v, n) => { const t = String(v || "").replace(/\s+/g, " ").trim(); return t.length > n ? t.slice(0, n - 1) + "..." : (t || "-"); };
+  const qrText = [
+    `${COMPANY.name} - Quotation${rev ? ` Rev ${rev}` : ""}${draft ? " (DRAFT)" : ""}`,
+    `Ref: ${ref}`,
+    `To: ${clip(q.client, 40)}`,
+    `Scope (Supplies/Services): ${clip(q.scope, 60)}`,
+    `Location: ${clip(q.sites, 32)}`,
+    q.attn ? `Attn: ${clip(q.attn, 24)}` : null,
+    `Date: ${voDate(q.date)}, valid to ${voDate(validUntil)}`,
+    `Sub total: ${voMoney(sub)}`,
+    T.discount ? `Discount: ${voMoney(T.discount)}` : null,
+    rate ? `VAT ${rate}%: ${voMoney(T.vat)}` : null,
+    `Total: ${cur} ${voMoney(grand)}`,
+  ].filter(Boolean).join("\n");
   let y = drawLetterhead(doc);
-  drawTopRightQR(doc, qrText);
+  drawTopRightQR(doc, qrText, 98);
   const title = `QUOTATION${rev ? ` — REVISION ${rev}` : ""}${draft ? (rev ? " (DRAFT)" : " — DRAFT") : ""}`;
   y = drawTitleBlock(doc, y, { eyebrow: rev ? `Quotation · Revision ${rev}` : "Quotation", title, subtitle: null, meta: [], reference: ref });
 
@@ -820,7 +841,7 @@ export function downloadServiceCertificatePdf(e) {
   let ly = sy + 22;
   if (sig.title) { ly += 13; doc.setFont(FONT, "bold"); doc.setFontSize(8.8); doc.setTextColor(...BRAND); doc.text(String(sig.title), MARGIN, ly); }
   sigContactLines(sig).forEach((line) => { ly += 12; doc.setFont(FONT, "normal"); doc.setFontSize(9); doc.setTextColor(...BODY); doc.text(line, MARGIN, ly); });
-  ly += 13; doc.setFont(FONT, "normal"); doc.setFontSize(9); doc.setTextColor(...BODY); doc.text(`Date: ${longDate(new Date().toISOString().slice(0, 10))}`, MARGIN, ly);
+  ly += 13; doc.setFont(FONT, "normal"); doc.setFontSize(9); doc.setTextColor(...BODY); doc.text(`Date: ${longDate(localYmd())}`, MARGIN, ly);
 
   drawFooters(doc);
   doc.save(`Certificate-of-Service-${e.id}.pdf`);
@@ -1223,5 +1244,5 @@ export function downloadRentRollPdf({ profile, rows, totals }) {
   doc.setFont(FONT, "bold"); doc.setFontSize(10); doc.setTextColor(...INK);
   doc.text(totals, MARGIN, y);
   landlordFooter(doc, profile);
-  doc.save(`Rent-Roll-${new Date().toISOString().slice(0, 10)}.pdf`);
+  doc.save(`Rent-Roll-${localYmd()}.pdf`);
 }

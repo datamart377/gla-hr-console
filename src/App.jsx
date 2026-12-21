@@ -3192,7 +3192,7 @@ function MyAttendanceStats({ ctx }) {
   const [y, m] = TODAY.slice(0, 7).split("-").map(Number);
   const monthName = new Date(y, m - 1, 1).toLocaleDateString("en-US", { month: "long", year: "numeric" });
   const weekdays = [];
-  for (let d = new Date(monthStart + "T00:00:00"); d <= new Date(TODAY + "T00:00:00"); d.setDate(d.getDate() + 1)) { const wd = d.getDay(); if (wd !== 0 && wd !== 6) weekdays.push(d.toISOString().slice(0, 10)); }
+  for (let d = new Date(monthStart + "T00:00:00"); d <= new Date(TODAY + "T00:00:00"); d.setDate(d.getDate() + 1)) { const wd = d.getDay(); if (wd !== 0 && wd !== 6) weekdays.push(localYmd(d)); }
   const recs = (ctx.store.attendance || []).filter((a) => a.empId === emp.id && a.date >= monthStart && a.date <= TODAY);
   const leaveFor = (dt) => (ctx.store.leave || []).find((l) => l.empId === emp.id && l.status === "Approved" && dt >= l.startDate && dt <= l.endDate);
   const byDate = {};
@@ -8427,7 +8427,7 @@ function PurchaseOrderForm({ ctx, id }) {
   const existing = id ? (store.purchaseOrders || []).find((p) => p.id === id) : null;
   const [f, setF] = useState(() => existing ? normalizePurchaseOrder(existing) : normalizePurchaseOrder({
     poNo: nextPoNumber(store.purchaseOrders, "UGX"),
-    date: new Date().toISOString().slice(0, 10), currency: "UGX", vatMode: "inclusive",
+    date: localYmd(), currency: "UGX", vatMode: "inclusive",
     lineItems: [{ code: "", description: "", qty: 1, unit: "", unitPrice: 0 }],
     issuedBy: ctx.currentEmp ? `${ctx.currentEmp.firstName} ${ctx.currentEmp.lastName}`.trim() : "",
   }));
