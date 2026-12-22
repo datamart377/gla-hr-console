@@ -2693,7 +2693,23 @@ function ReqDetail({ ctx, r, onClose }) {
       await requisitionsApi.update(r.id, { status, note, _actor: { id: myId, name: actorName }, ...extra });
       await ctx.reload();
       onClose();
-    } catch (e) { alert("Couldn't update the requisition.\n\n" + (e && e.message ? e.message : "")); setBusy(false); }
+    } catch (e) {
+      // On a dropped connection the change may already be saved — only the
+      // reply was lost. Check before telling the person it failed, so they
+      // don't press the button again on a request that has moved on.
+      if (e && e.network) {
+        try {
+          const now = await requisitionsApi.get(r.id);
+          if (now && now.status === status) { await ctx.reload().catch(() => {}); onClose(); return; }
+          if (now && now.status !== r.status) {
+            await ctx.reload().catch(() => {}); onClose();
+            alert(`This requisition was updated by someone else in the meantime — it is now "${reqStatusLabel(now.status)}".`);
+            return;
+          }
+        } catch { /* still no connection — fall through to the message */ }
+      }
+      alert("Couldn't update the requisition.\n\n" + (e && e.message ? e.message : "")); setBusy(false);
+    }
   };
   const origAmount = r.originalAmount != null ? Number(r.originalAmount) : total;
   const approve = () => {
