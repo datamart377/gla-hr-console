@@ -11180,14 +11180,30 @@ function AttendanceReport({ ctx }) {
   const workingDays = weekdays.length || 1;
   const recs = store.attendance.filter((a) => a.date >= start && a.date <= end);
 
-  const present = recs.filter((a) => a.status !== "Absent" && a.clockIn);
-  const onTime = present.filter((a) => timeToMinutes(a.clockIn) <= LATE_THRESHOLD_MIN);
+  // Attendance is judged per staff member per working day, from the FIRST
+  // clock-in of that day: technicians clock in at every station they visit, so
+  // a 10:40 clock-in at the second site is not a late arrival. Late = first
+  // clock-in after 08:30 (Field / Half-day days are not counted as late), the
+  // same rule as the Daily Register and the per-staff analysis.
+  const weekdaySet = new Set(weekdays);
+  const firstIn = {}, absentMark = {};
+  recs.forEach((a) => {
+    if (!weekdaySet.has(a.date)) return;
+    const k = a.empId + "|" + a.date;
+    if (a.status === "Absent") { absentMark[k] = a; return; }
+    if (!a.clockIn) return;
+    const cur = firstIn[k];
+    if (!cur || timeToMinutes(a.clockIn) < timeToMinutes(cur.clockIn)) firstIn[k] = a;
+  });
+  const isLate = (a) => a.status !== "Field" && a.status !== "Half-day" && timeToMinutes(a.clockIn) > LATE_THRESHOLD_MIN;
+  const present = Object.values(firstIn);
+  const onTime = present.filter((a) => !isLate(a));
   const lateAll = present.length - onTime.length;
-  const absentAll = recs.filter((a) => a.status === "Absent").length;
+  const absentAll = Object.keys(absentMark).filter((k) => !firstIn[k]).length;
   const geoAll = recs.filter((a) => a.lat != null);
   const withinAll = geoAll.filter((a) => a.withinFence);
   const outsideAll = geoAll.length - withinAll.length;
-  const noGps = present.filter((a) => a.lat == null).length;
+  const noGps = recs.filter((a) => a.status !== "Absent" && a.clockIn && a.lat == null).length; // per clock-in, like geo-compliance
   const otAll = recs.reduce((s, a) => s + (Number(a.overtime) || 0), 0);
   const expectedAll = emps.length * workingDays || 1;
   const attendanceRate = Math.min(100, Math.round((present.length / expectedAll) * 100));
@@ -11195,11 +11211,11 @@ function AttendanceReport({ ctx }) {
   const avgInAll = present.length ? minutesToTime(present.reduce((s, a) => s + timeToMinutes(a.clockIn), 0) / present.length) : "—";
   const geoCompliance = geoAll.length ? Math.round((withinAll.length / geoAll.length) * 100) : 0;
 
-  const trend = weekdays.map((dt) => ({ label: dt.slice(8) + "/" + dt.slice(5, 7), value: recs.filter((a) => a.date === dt && a.status !== "Absent" && a.clockIn).length }));
+  const trend = weekdays.map((dt) => ({ label: dt.slice(8) + "/" + dt.slice(5, 7), value: present.filter((a) => a.date === dt).length }));
 
   const deptBars = DEPARTMENTS.filter((d) => emps.some((e) => e.department === d)).map((d, i) => {
     const de = emps.filter((e) => e.department === d);
-    const p = recs.filter((a) => a.status !== "Absent" && a.clockIn && de.some((e) => e.id === a.empId)).length;
+    const p = present.filter((a) => de.some((e) => e.id === a.empId)).length;
     const pct = Math.min(100, Math.round((p / (de.length * workingDays || 1)) * 100));
     return { label: d, value: pct, display: pct + "%", color: CAT[i % CAT.length] };
   }).sort((a, b) => b.value - a.value);
@@ -11210,9 +11226,9 @@ function AttendanceReport({ ctx }) {
 
   const empStats = emps.map((e) => {
     const rs = recs.filter((a) => a.empId === e.id);
-    const pres = rs.filter((a) => a.status !== "Absent" && a.clockIn);
-    const late = pres.filter((a) => timeToMinutes(a.clockIn) > LATE_THRESHOLD_MIN);
-    const absent = rs.filter((a) => a.status === "Absent");
+    const pres = present.filter((a) => a.empId === e.id);
+    const late = pres.filter(isLate);
+    const absent = Object.keys(absentMark).filter((k) => k.startsWith(e.id + "|") && !firstIn[k]);
     const ins = pres.map((a) => timeToMinutes(a.clockIn)).filter((x) => x != null);
     const geo = rs.filter((a) => a.lat != null);
     const within = geo.filter((a) => a.withinFence);
