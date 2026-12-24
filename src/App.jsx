@@ -11161,13 +11161,19 @@ function AttendanceReport({ ctx }) {
   const { store } = ctx;
   const emps = store.employees.filter((e) => e.status !== "Terminated");
   const [period, setPeriod] = useState("14");
-
   const dISO = (d) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
-  const endD = new Date(TODAY + "T00:00:00");
-  let startD;
-  if (period === "month") startD = new Date(TODAY.slice(0, 7) + "-01T00:00:00");
+  // Custom range: defaults to the first of this month → today; both ends are
+  // clamped so "from" never passes "to" and nothing goes beyond today.
+  const [custom, setCustom] = useState({ from: TODAY.slice(0, 7) + "-01", to: TODAY });
+  const setFrom = (v) => v && setCustom((c) => ({ from: v > TODAY ? TODAY : v, to: c.to < v ? (v > TODAY ? TODAY : v) : c.to }));
+  const setTo = (v) => v && setCustom((c) => ({ to: v > TODAY ? TODAY : v, from: c.from > v ? v : c.from }));
+
+  let startD, endD = new Date(TODAY + "T00:00:00");
+  if (period === "custom") { startD = new Date(custom.from + "T00:00:00"); endD = new Date(custom.to + "T00:00:00"); }
+  else if (period === "month") startD = new Date(TODAY.slice(0, 7) + "-01T00:00:00");
+  else if (period === "lastmonth") { startD = new Date(endD.getFullYear(), endD.getMonth() - 1, 1); endD = new Date(endD.getFullYear(), endD.getMonth(), 0); }
   else { startD = new Date(endD); startD.setDate(endD.getDate() - (Number(period) - 1)); }
-  const start = dISO(startD), end = TODAY;
+  const start = dISO(startD), end = dISO(endD);
 
   const weekdays = [];
   for (let d = new Date(startD); d <= endD; d.setDate(d.getDate() + 1)) { const wd = d.getDay(); if (wd !== 0 && wd !== 6) weekdays.push(dISO(d)); }
@@ -11234,15 +11240,22 @@ function AttendanceReport({ ctx }) {
     body: empStats.map((s) => [s.e.id, fullName(s.e), s.presentDays, s.lateDays, s.absentDays, s.avgIn, s.ot, s.geoPct == null ? "—" : s.geoPct + "%", s.rate + "%"]),
     orientation: "landscape",
   });
-  const periodLabel = period === "month" ? "This month" : `Last ${period} days`;
+  const periodLabel = period === "month" ? "This month" : period === "lastmonth" ? "Last month" : period === "custom" ? `${fmtDate(start)} – ${fmtDate(end)}` : `Last ${period} days`;
   const analyse = (e) => ctx.setModal(() => (cc) => <StaffAttendanceAnalysis ctx={cc} emp={e} start={start} end={end} weekdays={weekdays} periodLabel={periodLabel} onClose={() => cc.setModal(null)} />);
 
   return (
     <>
       <Toolbar>
-        <div style={{ fontSize: 13, color: "var(--text-2)" }}>Period <b style={{ color: "var(--text)" }}>{fmtDate(start)} → {fmtDate(end)}</b> · {workingDays} working days</div>
+        <div style={{ fontSize: 13, color: "var(--text-2)" }}>Period <b style={{ color: "var(--text)" }}>{fmtDate(start)} → {fmtDate(end)}</b> · {weekdays.length} working day{weekdays.length === 1 ? "" : "s"}</div>
         <div style={{ flex: 1 }} />
-        <Select value={period} onChange={(e) => setPeriod(e.target.value)} options={[{ value: "7", label: "Last 7 days" }, { value: "14", label: "Last 14 days" }, { value: "month", label: "This month" }]} style={{ width: "auto" }} />
+        <Select value={period} onChange={(e) => setPeriod(e.target.value)} aria-label="Report period" options={[{ value: "7", label: "Last 7 days" }, { value: "14", label: "Last 14 days" }, { value: "30", label: "Last 30 days" }, { value: "month", label: "This month" }, { value: "lastmonth", label: "Last month" }, { value: "custom", label: "Custom range…" }]} style={{ width: "auto" }} />
+        {period === "custom" && (
+          <div style={{ display: "flex", alignItems: "center", gap: 6 }}>
+            <Input type="date" aria-label="From date" value={custom.from} max={TODAY} onChange={(e) => setFrom(e.target.value)} style={{ width: "auto" }} />
+            <span style={{ color: "var(--muted)", fontSize: 13 }}>to</span>
+            <Input type="date" aria-label="To date" value={custom.to} min={custom.from} max={TODAY} onChange={(e) => setTo(e.target.value)} style={{ width: "auto" }} />
+          </div>
+        )}
         <Btn onClick={exportPdf}><FileText size={15} />PDF</Btn>
         <Btn onClick={exportCsv}><Download size={15} />Export CSV</Btn>
         <Btn onClick={() => window.print()}><Printer size={15} />Print</Btn>
