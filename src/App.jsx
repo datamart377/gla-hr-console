@@ -38,7 +38,7 @@ import {
   itemValuation, avgCost, movementDelta, sortedMovements, suggestedOrderQty, avgDailyUsage, daysOfCover,
   monthKeyOf, monthLabel, addMonth, prevMonthKey, CURRENT_MONTH, monthLedgerRow, monthIsClosed,
   GEOFENCES, matchGeofence, geoVerdictOf, formatDistance, setGeofences, getGeofences,
-  timeToMinutes, minutesToTime, LATE_THRESHOLD_MIN,
+  timeToMinutes, minutesToTime, LATE_THRESHOLD_MIN, workdaysBetween, analyseAttendance, clockInInFence,
   normalizePurchaseOrder, poTotals, nextPoNumber, PO_CURRENCIES, PO_VAT_MODES, poStatusLabel, poStatusTone,
   PO_PAYMENT_METHODS, PO_PAYMENT_OPTIONS, PO_MOMO_PROVIDERS, PO_CHEQUE_BANKS, poNeedsMomo, poNeedsCheque, poPaymentErrors, poPaymentText,
   normalizeQuotation, quoteTotals, isQuoteSection, nextQuoteNumber, QUOTE_STATUSES, QUOTE_UNITS, QUOTE_UNIT_LIST, QUOTE_UNIT_GROUPS, QUOTE_DEFAULT_UNIT, quoteStatusLabel, quoteStatusTone, quoteValidUntil, quoteDisplayStatus,
@@ -3207,31 +3207,17 @@ function MyAttendanceStats({ ctx }) {
   const monthStart = TODAY.slice(0, 7) + "-01";
   const [y, m] = TODAY.slice(0, 7).split("-").map(Number);
   const monthName = new Date(y, m - 1, 1).toLocaleDateString("en-US", { month: "long", year: "numeric" });
-  const weekdays = [];
-  for (let d = new Date(monthStart + "T00:00:00"); d <= new Date(TODAY + "T00:00:00"); d.setDate(d.getDate() + 1)) { const wd = d.getDay(); if (wd !== 0 && wd !== 6) weekdays.push(localYmd(d)); }
+  const weekdays = workdaysBetween(monthStart, TODAY);   // Mon–Sat
   const recs = (ctx.store.attendance || []).filter((a) => a.empId === emp.id && a.date >= monthStart && a.date <= TODAY);
   const leaveFor = (dt) => (ctx.store.leave || []).find((l) => l.empId === emp.id && l.status === "Approved" && dt >= l.startDate && dt <= l.endDate);
-  const byDate = {};
-  recs.forEach((a) => { const cur = byDate[a.date]; if (!cur) { byDate[a.date] = a; return; } const ta = timeToMinutes(a.clockIn), tc = timeToMinutes(cur.clockIn); if (a.clockIn && (!cur.clockIn || (ta != null && tc != null && ta < tc))) byDate[a.date] = a; });
-  const days = weekdays.map((dt) => {
-    const a = byDate[dt], lv = leaveFor(dt);
-    let status = "Absent", inMin = null;
-    if (a && a.clockIn && a.status !== "Absent") { inMin = timeToMinutes(a.clockIn); status = a.status === "Field" ? "Field" : a.status === "Half-day" ? "Half-day" : (inMin > LATE_THRESHOLD_MIN ? "Late" : "Present"); }
-    else if (a && a.status === "Absent") status = "Absent";
-    else if (lv) status = "Leave";
-    return { dt, a, status, inMin };
-  });
-  const present = days.filter((d) => ["Present", "Late", "Field", "Half-day"].includes(d.status));
-  const late = days.filter((d) => d.status === "Late");
-  const leaveDays = days.filter((d) => d.status === "Leave");
-  const expected = Math.max(0, days.length - leaveDays.length);
-  const rate = expected ? Math.round((present.length / expected) * 100) : 0;
-  const inMins = present.map((d) => d.inMin).filter((x) => x != null);
-  const avgIn = inMins.length ? minutesToTime(inMins.reduce((s, x) => s + x, 0) / inMins.length) : "—";
-  const punct = present.length ? Math.round(((present.length - late.length) / present.length) * 100) : 0;
-  const ot = recs.reduce((s, a) => s + (Number(a.overtime) || 0), 0);
+  const R = analyseAttendance({ recs, days: weekdays, leaveFor, employmentDate: emp.employmentDate || "" });
+  const present = R.days.filter((d) => d.ins.length);
+  const late = R.days.filter((d) => d.status === "Late");
+  const expected = R.expected, rate = R.rate, punct = R.punct;
+  const avgIn = R.avgInMin == null ? "—" : minutesToTime(R.avgInMin);
+  const ot = recs.reduce((t, a) => t + (Number(a.overtime) || 0), 0);
   let streak = 0, best = 0;
-  days.forEach((d) => { if (d.status !== "Absent" && d.status !== "Leave") { streak++; best = Math.max(best, streak); } else if (d.status === "Absent") streak = 0; });
+  R.days.forEach((d) => { if (d.attended) { streak++; best = Math.max(best, streak); } else if (d.status !== "Leave") streak = 0; });
   const openFull = () => ctx.setModal(() => (cc) => <StaffAttendanceAnalysis ctx={cc} emp={emp} start={monthStart} end={TODAY} weekdays={weekdays} periodLabel={monthName} onClose={() => cc.setModal(null)} />);
 
   return (
@@ -3242,7 +3228,7 @@ function MyAttendanceStats({ ctx }) {
         <StatCard Icon={Clock} label="Avg report time" value={avgIn} meta={`late after ${minutesToTime(LATE_THRESHOLD_MIN)}`} tone="brand" />
         <StatCard Icon={Timer} label="Punctuality" value={punct + "%"} meta={`${late.length} late ${late.length === 1 ? "day" : "days"}`} tone={punct >= 85 ? "success" : "warning"} />
         <StatCard Icon={TrendingUp} label="Overtime" value={ot.toFixed(1) + " h"} meta={`best streak ${best} day${best === 1 ? "" : "s"}`} tone="accent" />
-        <StatCard Icon={CalendarCheck} label="Attendance" value={rate + "%"} meta="this month" tone={rate >= 90 ? "success" : rate >= 75 ? "warning" : "danger"} />
+        <StatCard Icon={CalendarCheck} label="Attendance" value={rate + "%"} meta={`${R.attended} on time, in fence`} tone={rate >= 90 ? "success" : rate >= 75 ? "warning" : "danger"} />
       </div>
     </Card>
   );
@@ -4848,7 +4834,7 @@ function LeaveRota({ ctx }) {
             <div style={{ display: "grid", gridTemplateColumns: `180px repeat(${daysInMonth}, 1fr)`, alignItems: "center", padding: "0 14px", borderBottom: "1px solid var(--border)" }}>
               <div style={{ fontSize: 11, fontWeight: 600, color: "var(--muted)", textTransform: "uppercase", letterSpacing: ".05em" }}>Employee</div>
               {Array.from({ length: daysInMonth }, (_, i) => {
-                const d = new Date(y, m - 1, i + 1); const we = d.getDay() === 0 || d.getDay() === 6;
+                const d = new Date(y, m - 1, i + 1); const we = d.getDay() === 0;
                 return <div key={i} style={{ textAlign: "center", fontSize: 9.5, padding: "6px 0", color: we ? "var(--muted)" : "var(--text-2)", fontFamily: "var(--font-mono)" }}>{i + 1}</div>;
               })}
             </div>
@@ -10826,44 +10812,25 @@ function PayeReport({ ctx }) {
 function StaffAttendanceAnalysis({ ctx, emp, start, end, weekdays, periodLabel, onClose }) {
   const recsAll = (ctx.store.attendance || []).filter((a) => a.empId === emp.id && a.date >= start && a.date <= end);
   const leaveFor = (dt) => (ctx.store.leave || []).find((l) => l.empId === emp.id && l.status === "Approved" && dt >= l.startDate && dt <= l.endDate);
-  // One representative record per day — the earliest genuine clock-in.
-  const byDate = {};
-  recsAll.forEach((a) => {
-    const cur = byDate[a.date];
-    if (!cur) { byDate[a.date] = a; return; }
-    const ta = timeToMinutes(a.clockIn), tc = timeToMinutes(cur.clockIn);
-    if (a.clockIn && (!cur.clockIn || (ta != null && tc != null && ta < tc))) byDate[a.date] = a;
-  });
-  const past = weekdays.filter((dt) => dt <= TODAY);
-  const days = past.map((dt) => {
-    const a = byDate[dt], lv = leaveFor(dt);
-    let status = "Absent", inMin = null;
-    if (a && a.clockIn && a.status !== "Absent") {
-      inMin = timeToMinutes(a.clockIn);
-      status = a.status === "Field" ? "Field" : a.status === "Half-day" ? "Half-day" : (inMin > LATE_THRESHOLD_MIN ? "Late" : "Present");
-    } else if (a && a.status === "Absent") status = "Absent";
-    else if (lv) status = "Leave";
-    return { dt, a, lv, status, inMin };
-  });
-  const has = (...s) => (d) => s.includes(d.status);
-  const presentDays = days.filter(has("Present", "Late", "Field", "Half-day"));
+  // Shared GLA rules: Mon–Sat, first clock-in by 08:30, inside a fence.
+  const R = analyseAttendance({ recs: recsAll, days: weekdays.filter((dt) => dt <= TODAY), leaveFor, employmentDate: emp.employmentDate || "" });
+  const days = R.days.map((d) => ({ ...d, first: d.ins[0] || null, lastOut: d.ins.map((x) => x.clockOut).filter(Boolean).sort().pop() || "" }));
+  const has = (...st) => (d) => st.includes(d.status);
+  const presentDays = days.filter((d) => d.ins.length);
   const lateDays = days.filter(has("Late"));
   const leaveDays = days.filter(has("Leave"));
   const absentDays = days.filter(has("Absent"));
-  const expected = Math.max(0, days.length - leaveDays.length);
-  const rate = expected ? Math.round((presentDays.length / expected) * 100) : 0;
-  const punct = presentDays.length ? Math.round(((presentDays.length - lateDays.length) / presentDays.length) * 100) : 0;
-  const inMins = presentDays.map((d) => d.inMin).filter((x) => x != null);
-  const avgIn = inMins.length ? minutesToTime(inMins.reduce((s, x) => s + x, 0) / inMins.length) : "—";
+  const expected = R.expected, rate = R.rate, punct = R.punct;
+  const inMins = R.inMins;
+  const avgIn = R.avgInMin == null ? "—" : minutesToTime(R.avgInMin);
   const earliest = inMins.length ? minutesToTime(Math.min(...inMins)) : "—";
   const latest = inMins.length ? minutesToTime(Math.max(...inMins)) : "—";
-  const otTotal = recsAll.reduce((s, a) => s + (Number(a.overtime) || 0), 0);
-  const geoRecs = recsAll.filter((a) => a.lat != null);
-  const geoPct = geoRecs.length ? Math.round((geoRecs.filter((a) => a.withinFence).length / geoRecs.length) * 100) : null;
+  const otTotal = recsAll.reduce((t, a) => t + (Number(a.overtime) || 0), 0);
+  const geoPct = R.geoPct;
   let streak = 0, best = 0;
-  days.forEach((d) => { if (d.status !== "Absent" && d.status !== "Leave") { streak++; best = Math.max(best, streak); } else if (d.status === "Absent") streak = 0; });
+  days.forEach((d) => { if (d.attended) { streak++; best = Math.max(best, streak); } else if (d.status !== "Leave") streak = 0; });
 
-  const tone = { Present: "success", Late: "warning", Field: "info", "Half-day": "accent", Leave: "muted", Absent: "danger" };
+  const tone = { "On time": "success", Late: "warning", "Outside fence": "info", Leave: "muted", Absent: "danger" };
   const wd = (dt) => new Date(dt + "T00:00:00").toLocaleDateString("en-US", { weekday: "short" });
 
   // Arrival-time dot chart (06:00–11:00 window) with the late-after line.
@@ -10887,7 +10854,7 @@ function StaffAttendanceAnalysis({ ctx, emp, start, end, weekdays, periodLabel, 
           {days.map((d, i) => {
             const x = xOf(i);
             if (d.inMin != null) {
-              const col = d.status === "Late" ? "var(--warning)" : d.status === "Field" ? "var(--info)" : "var(--success)";
+              const col = d.status === "Late" ? "var(--warning)" : d.status === "Outside fence" ? "var(--info)" : "var(--success)";
               return <circle key={i} cx={x} cy={yOf(d.inMin)} r="4" fill={col} stroke="#fff" strokeWidth="1"><title>{`${fmtDate(d.dt)} · in ${minutesToTime(d.inMin)} · ${d.status}`}</title></circle>;
             }
             const col = d.status === "Leave" ? "var(--muted)" : "var(--danger)";
@@ -10899,8 +10866,8 @@ function StaffAttendanceAnalysis({ ctx, emp, start, end, weekdays, periodLabel, 
   };
 
   const exportCsv = () => {
-    const head = ["Date", "Day", "Clock In", "Clock Out", "Site", "Geo-fence", "Status", "OT (h)"];
-    const lines = [head.join(",")].concat(days.map((d) => [d.dt, wd(d.dt), d.a?.clockIn || "", d.a?.clockOut || "", d.a?.geoSite || d.a?.site || (d.status === "Leave" ? `${d.lv?.type} leave` : ""), d.a ? (geoVerdictOf(d.a) || "") : "", d.status, d.a?.overtime || 0].map((x) => `"${x ?? ""}"`).join(",")));
+    const head = ["Date", "Day", "First clock-in", "Last clock-out", "Site", "Geo-fence", "Status", "OT (h)"];
+    const lines = [head.join(",")].concat(days.map((d) => [d.dt, wd(d.dt), d.first?.clockIn || "", d.lastOut, d.a?.geoSite || d.a?.site || (d.status === "Leave" ? `${d.lv?.type} leave` : ""), d.a ? (geoVerdictOf(d.a) || "") : "", d.status, d.a?.overtime || 0].map((x) => `"${x ?? ""}"`).join(",")));
     downloadFile(`GLA-Attendance-${emp.id}-${start}_to_${end}.csv`, lines.join("\n"));
   };
   const geoWord = { in: "Within", near: "Weak GPS", out: "Outside" };
@@ -10909,9 +10876,9 @@ function StaffAttendanceAnalysis({ ctx, emp, start, end, weekdays, periodLabel, 
     eyebrow: "Attendance",
     title: `Attendance Analysis — ${fullName(emp)}`,
     subtitle: `${emp.id} · ${emp.jobTitle || emp.position || ""} · ${fmtDate(start)} → ${fmtDate(end)}`,
-    meta: [`Attendance ${rate}%   Punctuality ${punct}%   Avg in ${avgIn}   Present ${presentDays.length}/${expected}   Late ${lateDays.length}   Absent ${absentDays.length}   Leave ${leaveDays.length}   OT ${otTotal.toFixed(1)}h`],
+    meta: [`Attendance ${rate}% (${R.attended}/${expected} days on time, in fence)   Punctuality ${punct}%   Avg in ${avgIn}   Late ${lateDays.length}   Outside fence ${R.outside}   Absent ${absentDays.length}   Leave ${leaveDays.length}   Geo ${geoPct == null ? "—" : geoPct + "%"}   OT ${otTotal.toFixed(1)}h`],
     head: ["Date", "Day", "In", "Out", "Site", "Geo", "Status", "OT"],
-    body: days.map((d) => [fmtDate(d.dt), wd(d.dt), d.a?.clockIn || "—", d.a?.clockOut || "—", d.a?.geoSite || d.a?.site || (d.status === "Leave" ? `${d.lv?.type} leave` : "—"), d.a ? (geoWord[geoVerdictOf(d.a)] || "—") : "—", d.status, d.a?.overtime ? String(d.a.overtime) : "—"]),
+    body: days.map((d) => [fmtDate(d.dt), wd(d.dt), d.first?.clockIn || "—", d.lastOut || "—", d.a?.geoSite || d.a?.site || (d.status === "Leave" ? `${d.lv?.type} leave` : "—"), d.a ? (geoWord[geoVerdictOf(d.a)] || "—") : "—", d.status, d.a?.overtime ? String(d.a.overtime) : "—"]),
     orientation: "landscape",
   });
 
@@ -10934,15 +10901,15 @@ function StaffAttendanceAnalysis({ ctx, emp, start, end, weekdays, periodLabel, 
           <div style={{ fontSize: 12.5, color: "var(--text-2)" }}>{emp.jobTitle || emp.position || "—"} · {emp.department || "—"}</div>
         </div>
         <div style={{ flex: 1 }} />
-        <div style={{ fontSize: 12, color: "var(--text-2)", textAlign: "right" }}>{fmtDate(start)} → {fmtDate(end)}<div style={{ color: "var(--muted)" }}>{days.length} working days</div></div>
+        <div style={{ fontSize: 12, color: "var(--text-2)", textAlign: "right" }}>{fmtDate(start)} → {fmtDate(end)}<div style={{ color: "var(--muted)" }}>{days.length} working days (Mon–Sat)</div></div>
       </div>
 
       <div style={{ display: "grid", gap: 12, gridTemplateColumns: "repeat(auto-fit, minmax(150px, 1fr))", marginBottom: 16 }}>
-        <StatCard Icon={Check} label="Attendance rate" value={rate + "%"} meta={`${presentDays.length} of ${expected} days`} tone={rate >= 90 ? "success" : rate >= 75 ? "warning" : "danger"} />
-        <StatCard Icon={Timer} label="Punctuality" value={punct + "%"} meta={`${lateDays.length} late arrivals`} tone={punct >= 85 ? "success" : "warning"} />
+        <StatCard Icon={Check} label="Attendance rate" value={rate + "%"} meta={`${R.attended} of ${expected} days on time, in fence`} tone={rate >= 90 ? "success" : rate >= 75 ? "warning" : "danger"} />
+        <StatCard Icon={Timer} label="Punctuality" value={punct + "%"} meta={`${lateDays.length} late of ${presentDays.length} days worked`} tone={punct >= 85 ? "success" : "warning"} />
         <StatCard Icon={Clock} label="Avg clock-in" value={avgIn} meta={`${earliest}–${latest} range`} tone="brand" />
         <StatCard Icon={TrendingUp} label="Overtime" value={otTotal.toFixed(1) + " h"} meta={`best streak ${best} day${best === 1 ? "" : "s"}`} tone="accent" />
-        <StatCard Icon={LocateFixed} label="Geo-verified" value={geoPct == null ? "—" : geoPct + "%"} meta={`${absentDays.length} absent · ${leaveDays.length} leave`} tone={geoPct == null ? "muted" : geoPct >= 90 ? "success" : "warning"} />
+        <StatCard Icon={LocateFixed} label="Geo-verified" value={geoPct == null ? "—" : geoPct + "%"} meta={`${R.geoIn} of ${R.clockIns} clock-ins inside · ${absentDays.length} absent`} tone={geoPct == null ? "muted" : geoPct >= 90 ? "success" : "warning"} />
       </div>
 
       <Card style={{ marginBottom: 16 }}>
@@ -10950,7 +10917,7 @@ function StaffAttendanceAnalysis({ ctx, emp, start, end, weekdays, periodLabel, 
         <div style={{ padding: "12px 16px" }}>
           {inMins.length ? <Chart /> : <div style={{ color: "var(--muted)", fontSize: 13, padding: "10px 0" }}>No clock-ins recorded in this period.</div>}
           <div style={{ display: "flex", gap: 16, flexWrap: "wrap", marginTop: 8, fontSize: 11.5, color: "var(--text-2)" }}>
-            {[["On time", "var(--success)"], ["Late", "var(--warning)"], ["Field", "var(--info)"], ["Absent", "var(--danger)"]].map(([l, c]) => (
+            {[["On time", "var(--success)"], ["Late", "var(--warning)"], ["Outside fence", "var(--info)"], ["Absent", "var(--danger)"]].map(([l, c]) => (
               <span key={l} style={{ display: "inline-flex", alignItems: "center", gap: 6 }}><span style={{ width: 9, height: 9, borderRadius: "50%", background: c }} />{l}</span>
             ))}
           </div>
@@ -10968,8 +10935,8 @@ function StaffAttendanceAnalysis({ ctx, emp, start, end, weekdays, periodLabel, 
               {days.slice().reverse().map((d, i) => (
                 <tr key={i} style={{ background: d.status === "Absent" ? "color-mix(in srgb, var(--danger) 7%, transparent)" : undefined }}>
                   <td style={td}><span style={{ fontWeight: 600 }}>{wd(d.dt)}</span> <span style={{ color: "var(--text-2)" }}>{fmtDate(d.dt)}</span></td>
-                  <td style={td} className="mono">{d.a?.clockIn || "—"}</td>
-                  <td style={td} className="mono">{d.a?.clockOut || "—"}</td>
+                  <td style={td} className="mono">{d.first?.clockIn || "—"}{d.ins.length > 1 && <span style={{ color: "var(--muted)", fontSize: 11 }}> +{d.ins.length - 1}</span>}</td>
+                  <td style={td} className="mono">{d.lastOut || "—"}</td>
                   <td style={td}>{d.a?.geoSite || d.a?.site || (d.status === "Leave" ? <span style={{ color: "var(--text-2)" }}>{d.lv?.type} leave</span> : "—")}</td>
                   <td style={td}>{d.a ? <GeoPill a={d.a} short /> : <span style={{ color: "var(--muted)" }}>—</span>}</td>
                   <td style={td}><Pill tone={tone[d.status] || "muted"}>{d.status}</Pill></td>
@@ -11003,7 +10970,7 @@ function DailyRegister({ ctx }) {
 
   const shift = (n) => { const d = new Date(date + "T00:00:00"); d.setDate(d.getDate() + n); const iso = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`; if (iso <= TODAY) setDate(iso); };
   const wd = new Date(date + "T00:00:00").getDay();
-  const weekend = wd === 0 || wd === 6;
+  const weekend = wd === 0; // Sunday is the only non-working day (Mon–Sat)
   const dayLabel = new Date(date + "T00:00:00").toLocaleDateString("en-GB", { weekday: "long", day: "2-digit", month: "long", year: "numeric" });
 
   // Staff on the register that day: not terminated, and employed by then.
@@ -11028,7 +10995,7 @@ function DailyRegister({ ctx }) {
       status = late ? "Late" : "On time"; tone = late ? "warning" : "success"; rank = 0;
     } else if (rs.some((a) => a.status === "Absent")) { status = "Absent"; tone = "danger"; rank = 2; }
     else if (lv) { status = LEAVE_TYPES[lv.type]?.duty ? `On duty · ${lv.type}` : `On leave · ${lv.type}`; tone = "info"; rank = 1; }
-    else if (weekend) { status = "Weekend"; tone = "muted"; rank = 3; }
+    else if (weekend) { status = "Sunday (day off)"; tone = "muted"; rank = 3; }
     else { status = "Not clocked in"; tone = "danger"; rank = 2; }
     const mins = first && lastOut ? timeToMinutes(lastOut) - timeToMinutes(first.clockIn) : null;
     return {
@@ -11079,7 +11046,7 @@ function DailyRegister({ ctx }) {
     eyebrow: "Attendance · Daily Register",
     title: "Daily Clock-in Register",
     subtitle: `${dayLabel} · ${scope}`,
-    meta: [summaryLine, ...(weekend ? ["Weekend — attendance not expected."] : [])],
+    meta: [summaryLine, ...(weekend ? ["Sunday - attendance not expected."] : [])],
     head: ["#", "Staff ID", "Name", "Department", "Status", "In", "Out", "Hours", "Site", "Geo-fence"],
     body: rows.map((r, i) => [i + 1, r.empId, r.name, r.dept, r.status, r.clockIn || "—", r.clockOut || "—", r.hours || "—", r.site || "—", r.geo || "—"]),
     orientation: "landscape",
@@ -11108,7 +11075,7 @@ function DailyRegister({ ctx }) {
           <Btn size="sm" onClick={() => shift(1)} disabled={date >= TODAY} title="Next day"><ChevronRight size={15} /></Btn>
           {date !== TODAY && <Btn size="sm" onClick={() => setDate(TODAY)}>Today</Btn>}
         </div>
-        <div style={{ fontSize: 13, color: "var(--text-2)" }}><b style={{ color: "var(--text)" }}>{dayLabel}</b>{weekend && <span style={{ marginLeft: 8 }}><Pill tone="muted">Weekend</Pill></span>}</div>
+        <div style={{ fontSize: 13, color: "var(--text-2)" }}><b style={{ color: "var(--text)" }}>{dayLabel}</b>{weekend && <span style={{ marginLeft: 8 }}><Pill tone="muted">Sunday · day off</Pill></span>}</div>
         <div style={{ flex: 1 }} />
         <Btn onClick={exportPdf}><FileText size={15} />PDF</Btn>
         <Btn onClick={exportExcel}><Download size={15} />Excel</Btn>
@@ -11121,7 +11088,7 @@ function DailyRegister({ ctx }) {
         <StatCard Icon={Check} label="Clocked in" value={sum.clocked} meta={`avg ${avgIn}`} tone="success" />
         <StatCard Icon={Timer} label="Late" value={sum.late} meta={`after ${minutesToTime(LATE_THRESHOLD_MIN)}`} tone={sum.late ? "warning" : "success"} />
         <StatCard Icon={CalendarDays} label="On leave / duty" value={sum.leave} meta="approved leave" tone="accent" />
-        <StatCard Icon={X} label="Not clocked in" value={sum.notIn} meta={weekend ? "weekend" : "no record"} tone={sum.notIn && !weekend ? "danger" : "brand"} />
+        <StatCard Icon={X} label="Not clocked in" value={sum.notIn} meta={weekend ? "Sunday" : "no record"} tone={sum.notIn && !weekend ? "danger" : "brand"} />
         <StatCard Icon={LocateFixed} label="Outside fence" value={sum.outside} meta="clock-ins off-site" tone={sum.outside ? "warning" : "success"} />
       </div>
 
@@ -11175,85 +11142,66 @@ function AttendanceReport({ ctx }) {
   else { startD = new Date(endD); startD.setDate(endD.getDate() - (Number(period) - 1)); }
   const start = dISO(startD), end = dISO(endD);
 
-  const weekdays = [];
-  for (let d = new Date(startD); d <= endD; d.setDate(d.getDate() + 1)) { const wd = d.getDay(); if (wd !== 0 && wd !== 6) weekdays.push(dISO(d)); }
+  // Working days Mon–Sat up to today; each person is judged with the shared
+  // GLA rules (first clock-in by 08:30, inside a fence) — see analyseAttendance.
+  const weekdays = workdaysBetween(start, end < TODAY ? end : TODAY);
   const workingDays = weekdays.length || 1;
   const recs = store.attendance.filter((a) => a.date >= start && a.date <= end);
+  const leaveOf = (empId) => (dt) => (store.leave || []).find((l) => l.empId === empId && l.status === "Approved" && dt >= l.startDate && dt <= l.endDate);
+  const byEmp = {};
+  recs.forEach((a) => { (byEmp[a.empId] = byEmp[a.empId] || []).push(a); });
 
-  // Attendance is judged per staff member per working day, from the FIRST
-  // clock-in of that day: technicians clock in at every station they visit, so
-  // a 10:40 clock-in at the second site is not a late arrival. Late = first
-  // clock-in after 08:30 (Field / Half-day days are not counted as late), the
-  // same rule as the Daily Register and the per-staff analysis.
-  const weekdaySet = new Set(weekdays);
-  const firstIn = {}, absentMark = {};
-  recs.forEach((a) => {
-    if (!weekdaySet.has(a.date)) return;
-    const k = a.empId + "|" + a.date;
-    if (a.status === "Absent") { absentMark[k] = a; return; }
-    if (!a.clockIn) return;
-    const cur = firstIn[k];
-    if (!cur || timeToMinutes(a.clockIn) < timeToMinutes(cur.clockIn)) firstIn[k] = a;
-  });
-  const isLate = (a) => a.status !== "Field" && a.status !== "Half-day" && timeToMinutes(a.clockIn) > LATE_THRESHOLD_MIN;
-  const present = Object.values(firstIn);
-  const onTime = present.filter((a) => !isLate(a));
-  const lateAll = present.length - onTime.length;
-  const absentAll = Object.keys(absentMark).filter((k) => !firstIn[k]).length;
-  const geoAll = recs.filter((a) => a.lat != null);
-  const withinAll = geoAll.filter((a) => a.withinFence);
-  const outsideAll = geoAll.length - withinAll.length;
-  const noGps = recs.filter((a) => a.status !== "Absent" && a.clockIn && a.lat == null).length; // per clock-in, like geo-compliance
-  const otAll = recs.reduce((s, a) => s + (Number(a.overtime) || 0), 0);
-  const expectedAll = emps.length * workingDays || 1;
-  const attendanceRate = Math.min(100, Math.round((present.length / expectedAll) * 100));
-  const punctuality = present.length ? Math.round((onTime.length / present.length) * 100) : 0;
-  const avgInAll = present.length ? minutesToTime(present.reduce((s, a) => s + timeToMinutes(a.clockIn), 0) / present.length) : "—";
-  const geoCompliance = geoAll.length ? Math.round((withinAll.length / geoAll.length) * 100) : 0;
+  const empStats = emps.map((e) => {
+    const rs = byEmp[e.id] || [];
+    const r = analyseAttendance({ recs: rs, days: weekdays, leaveFor: leaveOf(e.id), employmentDate: e.employmentDate || "" });
+    return {
+      e, r, presentDays: r.present, onTimeDays: r.attended, lateDays: r.late, outsideDays: r.outside, absentDays: r.absent, leaveDays: r.leave,
+      avgIn: r.avgInMin == null ? "—" : minutesToTime(r.avgInMin),
+      ot: rs.reduce((t, a) => t + (Number(a.overtime) || 0), 0),
+      geoPct: r.geoPct, rate: r.rate,
+    };
+  }).sort((a, b) => b.rate - a.rate || b.presentDays - a.presentDays);
 
-  const trend = weekdays.map((dt) => ({ label: dt.slice(8) + "/" + dt.slice(5, 7), value: present.filter((a) => a.date === dt).length }));
+  const sum = (k) => empStats.reduce((t, x) => t + x.r[k], 0);
+  const expectedAll = sum("expected"), attendedAll = sum("attended"), presentAll = sum("present");
+  const lateAll = sum("late"), outsideDaysAll = sum("outside"), absentAll = sum("absent");
+  const clockInsAll = sum("clockIns"), geoInAll = sum("geoIn");
+  const allIns = empStats.flatMap((x) => x.r.days.flatMap((d) => d.ins));
+  const noGps = allIns.filter((a) => a.lat == null).length;
+  const outsideAll = clockInsAll - geoInAll - noGps;
+  const otAll = empStats.reduce((t, x) => t + x.ot, 0);
+  const attendanceRate = expectedAll ? Math.round((attendedAll / expectedAll) * 100) : 0;
+  const punctuality = presentAll ? Math.round(((presentAll - lateAll) / presentAll) * 100) : 0;
+  const allMins = empStats.flatMap((x) => x.r.inMins);
+  const avgInAll = allMins.length ? minutesToTime(allMins.reduce((t, x) => t + x, 0) / allMins.length) : "—";
+  const geoCompliance = clockInsAll ? Math.round((geoInAll / clockInsAll) * 100) : 0;
+
+  const trend = weekdays.map((dt) => ({ label: dt.slice(8) + "/" + dt.slice(5, 7), value: empStats.filter((x) => x.r.days.some((d) => d.dt === dt && d.attended)).length }));
 
   const deptBars = DEPARTMENTS.filter((d) => emps.some((e) => e.department === d)).map((d, i) => {
-    const de = emps.filter((e) => e.department === d);
-    const p = present.filter((a) => de.some((e) => e.id === a.empId)).length;
-    const pct = Math.min(100, Math.round((p / (de.length * workingDays || 1)) * 100));
+    const ds = empStats.filter((x) => x.e.department === d);
+    const exp = ds.reduce((t, x) => t + x.r.expected, 0), att = ds.reduce((t, x) => t + x.r.attended, 0);
+    const pct = exp ? Math.round((att / exp) * 100) : 0;
     return { label: d, value: pct, display: pct + "%", color: CAT[i % CAT.length] };
   }).sort((a, b) => b.value - a.value);
 
   const siteCount = {};
-  recs.forEach((a) => { const s = a.geoSite || a.site; if (s && s !== "—") siteCount[s] = (siteCount[s] || 0) + 1; });
+  recs.forEach((a) => { const s = a.geoSite || a.site; if (a.clockIn && s && s !== "—") siteCount[s] = (siteCount[s] || 0) + 1; });
   const siteBars = Object.entries(siteCount).map(([s, c], i) => ({ label: s, value: c, color: CAT[i % CAT.length] })).sort((a, b) => b.value - a.value);
 
-  const empStats = emps.map((e) => {
-    const rs = recs.filter((a) => a.empId === e.id);
-    const pres = present.filter((a) => a.empId === e.id);
-    const late = pres.filter(isLate);
-    const absent = Object.keys(absentMark).filter((k) => k.startsWith(e.id + "|") && !firstIn[k]);
-    const ins = pres.map((a) => timeToMinutes(a.clockIn)).filter((x) => x != null);
-    const geo = rs.filter((a) => a.lat != null);
-    const within = geo.filter((a) => a.withinFence);
-    return {
-      e, presentDays: pres.length, lateDays: late.length, absentDays: absent.length,
-      avgIn: ins.length ? minutesToTime(ins.reduce((s, x) => s + x, 0) / ins.length) : "—",
-      ot: rs.reduce((s, a) => s + (Number(a.overtime) || 0), 0),
-      geoPct: geo.length ? Math.round((within.length / geo.length) * 100) : null,
-      rate: Math.min(100, Math.round((pres.length / workingDays) * 100)),
-    };
-  }).sort((a, b) => b.rate - a.rate);
-
   const exportCsv = () => {
-    const cols = ["Staff ID", "Name", "Department", "Present days", "Late days", "Absent days", "Avg clock-in", "Overtime hrs", "Geo-verified %", "Attendance %"];
-    const lines = [cols.join(",")].concat(empStats.map((s) => [s.e.id, fullName(s.e), s.e.department, s.presentDays, s.lateDays, s.absentDays, s.avgIn, s.ot, s.geoPct == null ? "" : s.geoPct, s.rate].map((x) => `"${x}"`).join(",")));
+    const cols = ["Staff ID", "Name", "Department", "Working days", "Present days", "On time (in fence)", "Late days", "Outside fence days", "Absent days", "Leave days", "Avg first clock-in", "Overtime hrs", "Geo-verified %", "Attendance %"];
+    const lines = [cols.join(",")].concat(empStats.map((s) => [s.e.id, fullName(s.e), s.e.department, s.r.expected, s.presentDays, s.onTimeDays, s.lateDays, s.outsideDays, s.absentDays, s.leaveDays, s.avgIn, s.ot, s.geoPct == null ? "" : s.geoPct, s.rate].map((x) => `"${x}"`).join(",")));
     downloadFile(`gla-attendance-report-${start}_to_${end}.csv`, lines.join("\n"));
   };
   const exportPdf = () => downloadReportPdf({
     filename: `GLA-Attendance-Report-${start}_to_${end}.pdf`,
     eyebrow: "Attendance",
     title: "Attendance Report",
-    subtitle: `${fmtDate(start)} → ${fmtDate(end)} · ${workingDays} working days`,
-    meta: [`Attendance rate: ${attendanceRate}%   Punctuality: ${punctuality}%   Avg clock-in: ${avgInAll}   Geo-compliance: ${geoCompliance}%`],
-    head: ["Staff ID", "Name", "Present", "Late", "Absent", "Avg In", "OT hrs", "Geo %", "Attend %"],
-    body: empStats.map((s) => [s.e.id, fullName(s.e), s.presentDays, s.lateDays, s.absentDays, s.avgIn, s.ot, s.geoPct == null ? "—" : s.geoPct + "%", s.rate + "%"]),
+    subtitle: `${fmtDate(start)} → ${fmtDate(end)} · ${weekdays.length} working days (Mon–Sat)`,
+    meta: [`Attendance rate: ${attendanceRate}%   Punctuality: ${punctuality}%   Avg clock-in: ${avgInAll}   Geo-compliance: ${geoCompliance}%`, `Attended = first clock-in by ${minutesToTime(LATE_THRESHOLD_MIN)} inside a station geofence. Late and outside-fence days don't count. Approved leave is excluded.`],
+    head: ["Staff ID", "Name", "Present", "On time", "Late", "Outside", "Absent", "Leave", "Avg In", "OT hrs", "Geo %", "Attend %"],
+    body: empStats.map((s) => [s.e.id, fullName(s.e), s.presentDays, s.onTimeDays, s.lateDays, s.outsideDays, s.absentDays, s.leaveDays, s.avgIn, s.ot, s.geoPct == null ? "—" : s.geoPct + "%", s.rate + "%"]),
     orientation: "landscape",
   });
   const periodLabel = period === "month" ? "This month" : period === "lastmonth" ? "Last month" : period === "custom" ? `${fmtDate(start)} – ${fmtDate(end)}` : `Last ${period} days`;
@@ -11278,24 +11226,25 @@ function AttendanceReport({ ctx }) {
       </Toolbar>
 
       <div style={{ display: "grid", gap: 16, gridTemplateColumns: "repeat(auto-fit, minmax(180px, 1fr))", marginBottom: 16 }}>
-        <StatCard Icon={Check} label="Attendance rate" value={attendanceRate + "%"} meta={`${present.length} of ${expectedAll} shifts`} tone="success" />
-        <StatCard Icon={Timer} label="Punctuality" value={punctuality + "%"} meta={`${lateAll} late arrivals`} tone={punctuality >= 85 ? "success" : "warning"} />
+        <StatCard Icon={Check} label="Attendance rate" value={attendanceRate + "%"} meta={`${attendedAll} of ${expectedAll} days on time, in fence`} tone={attendanceRate >= 90 ? "success" : attendanceRate >= 75 ? "warning" : "danger"} />
+        <StatCard Icon={Timer} label="Punctuality" value={punctuality + "%"} meta={`${lateAll} late of ${presentAll} days worked`} tone={punctuality >= 85 ? "success" : "warning"} />
         <StatCard Icon={Clock} label="Avg clock-in" value={avgInAll} meta={`late after ${minutesToTime(LATE_THRESHOLD_MIN)}`} tone="brand" />
-        <StatCard Icon={LocateFixed} label="Geo-compliance" value={geoCompliance + "%"} meta={`${outsideAll} outside · ${noGps} no GPS`} tone={geoCompliance >= 90 ? "success" : "warning"} />
+        <StatCard Icon={LocateFixed} label="Geo-compliance" value={geoCompliance + "%"} meta={`${geoInAll} of ${clockInsAll} clock-ins inside`} tone={geoCompliance >= 90 ? "success" : "warning"} />
         <StatCard Icon={TrendingUp} label="Overtime" value={otAll.toFixed(1) + " h"} meta={`${absentAll} absent days`} tone="accent" />
       </div>
 
       <div style={{ display: "grid", gridTemplateColumns: "1.6fr 1fr", gap: 16, marginBottom: 16 }} className="rep-cols">
         <Card>
-          <CardHead title="Daily attendance trend" right={<span style={{ fontSize: 11.5, color: "var(--muted)" }}>staff present per working day</span>} />
+          <CardHead title="Daily attendance trend" right={<span style={{ fontSize: 11.5, color: "var(--muted)" }}>staff on time, in fence, per working day</span>} />
           <div style={{ padding: "14px 18px" }}><AreaTrend points={trend} /></div>
         </Card>
         <Card>
           <CardHead title="Punctuality" />
           <div style={{ padding: "18px 20px" }}>
             <Donut segments={[
-              { label: "On time", value: onTime.length, color: "var(--success)" },
+              { label: "On time", value: attendedAll, color: "var(--success)" },
               { label: "Late", value: lateAll, color: "var(--warning)" },
+              { label: "Outside fence", value: outsideDaysAll, color: "var(--info)" },
               { label: "Absent", value: absentAll, color: "var(--danger)" },
             ]} />
           </div>
@@ -11311,8 +11260,8 @@ function AttendanceReport({ ctx }) {
           <CardHead title="Geo-fence compliance" />
           <div style={{ padding: "18px 20px" }}>
             <Donut segments={[
-              { label: "Within fence", value: withinAll.length, color: "var(--success)" },
-              { label: "Outside fence", value: outsideAll, color: "var(--danger)" },
+              { label: "Within fence", value: geoInAll, color: "var(--success)" },
+              { label: "Outside / weak GPS", value: outsideAll, color: "var(--danger)" },
               { label: "No GPS", value: noGps, color: "var(--muted)" },
             ]} />
           </div>
@@ -11330,7 +11279,9 @@ function AttendanceReport({ ctx }) {
             { label: "Employee", render: (s) => <span style={{ cursor: "pointer" }} onClick={() => analyse(s.e)}><EmpCell emp={s.e} /></span> },
             { label: "Dept", render: (s) => s.e.department },
             { label: "Present", num: true, render: (s) => s.presentDays },
+            { label: "On time", num: true, render: (s) => s.onTimeDays },
             { label: "Late", num: true, render: (s) => s.lateDays ? <span style={{ color: "var(--warning)", fontWeight: 600 }}>{s.lateDays}</span> : 0 },
+            { label: "Outside", num: true, render: (s) => s.outsideDays ? <span style={{ color: "var(--info)", fontWeight: 600 }}>{s.outsideDays}</span> : 0 },
             { label: "Absent", num: true, render: (s) => s.absentDays ? <span style={{ color: "var(--danger)", fontWeight: 600 }}>{s.absentDays}</span> : 0 },
             { label: "Avg in", render: (s) => s.avgIn },
             { label: "OT (h)", num: true, render: (s) => s.ot.toFixed(1) },

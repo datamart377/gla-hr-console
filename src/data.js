@@ -1926,6 +1926,65 @@ export const timeToMinutes = (hhmm) => { if (!hhmm) return null; const [h, m] = 
 export const minutesToTime = (mins) => { if (mins == null || isNaN(mins)) return "—"; const h = Math.floor(mins / 60), m = Math.round(mins % 60); return `${String(h).padStart(2, "0")}:${String(m).padStart(2, "0")}`; };
 export const LATE_THRESHOLD_MIN = 8 * 60 + 30; // 08:30
 
+/* ===================== ATTENDANCE RULES (GLA policy) =====================
+   1. Working days are Monday to Saturday (Sunday is the only day off).
+   2. The latest on-time clock-in is 08:30; any later first clock-in is late.
+   3. A clock-in counts only if its geo-location is inside the station's fence
+      (verdict "in"; "Weak GPS" and "Outside" don't count).
+   A day counts as ATTENDED only when the person clocked in by 08:30 inside a
+   fence. Late days and outside-fence days are recorded but don't count, so
+   someone who was late every day has 0% attendance. */
+export const isWorkday = (ymd) => new Date(ymd + "T00:00:00").getDay() !== 0;
+export function workdaysBetween(startYmd, endYmd) {
+  const out = [];
+  const e = new Date(endYmd + "T00:00:00");
+  for (let d = new Date(startYmd + "T00:00:00"); d <= e; d.setDate(d.getDate() + 1)) if (d.getDay() !== 0) out.push(localYmd(d));
+  return out;
+}
+export const clockInInFence = (a) => !!a && a.lat != null && geoVerdictOf(a) === "in";
+
+// Classify one person's working days. recs = that person's attendance records
+// (any dates); days = working days to judge (callers pass days up to today);
+// leaveFor(ymd) returns an approved leave covering that day, if any.
+export function analyseAttendance({ recs, days, leaveFor = () => null, employmentDate = "" }) {
+  const daySet = new Set(days);
+  const insByDay = {};
+  (recs || []).forEach((a) => {
+    if (!a || !a.clockIn || a.status === "Absent" || !daySet.has(a.date)) return;
+    (insByDay[a.date] = insByDay[a.date] || []).push(a);
+  });
+  const out = [];
+  for (const dt of days) {
+    if (employmentDate && dt < employmentDate) continue;            // not yet employed
+    const ins = (insByDay[dt] || []).slice().sort((x, y) => timeToMinutes(x.clockIn) - timeToMinutes(y.clockIn));
+    const lv = leaveFor(dt) || null;
+    if (!ins.length) { out.push({ dt, a: null, ins, lv, status: lv ? "Leave" : "Absent", inMin: null, attended: false }); continue; }
+    const first = ins[0], inMin = timeToMinutes(first.clockIn);
+    const okIn = ins.find((a) => timeToMinutes(a.clockIn) <= LATE_THRESHOLD_MIN && clockInInFence(a));
+    const status = inMin > LATE_THRESHOLD_MIN ? "Late" : okIn ? "On time" : "Outside fence";
+    out.push({ dt, a: okIn || first, ins, lv, status, inMin, attended: status === "On time" });
+  }
+  const count = (st) => out.filter((d) => d.status === st).length;
+  const present = out.filter((d) => d.ins.length);
+  const leave = count("Leave");
+  const expected = out.length - leave;
+  const attended = count("On time");
+  const late = count("Late");
+  const allIns = present.flatMap((d) => d.ins);
+  const geoIn = allIns.filter(clockInInFence).length;
+  const mins = present.map((d) => d.inMin).filter((x) => x != null);
+  return {
+    days: out, expected, attended, late, leave,
+    outside: count("Outside fence"), absent: count("Absent"), present: present.length,
+    clockIns: allIns.length, geoIn,
+    rate: expected ? Math.round((attended / expected) * 100) : 0,
+    punct: present.length ? Math.round(((present.length - late) / present.length) * 100) : 0,
+    geoPct: allIns.length ? Math.round((geoIn / allIns.length) * 100) : null,
+    avgInMin: mins.length ? mins.reduce((t, x) => t + x, 0) / mins.length : null,
+    inMins: mins,
+  };
+}
+
 /* ================================ TENANCY ================================ */
 // The Administrator's personal apartments: properties & units, tenants,
 // leases, rent charges/payments/arrears, deposits & move-out, maintenance.
