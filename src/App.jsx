@@ -17,7 +17,7 @@ import {
 } from "lucide-react";
 import { downloadReportPdf, downloadDocumentPdf, downloadRequisitionVoucherPdf, downloadPurchaseOrderPdf, downloadQuotationPdf, downloadCreditNotePdf, downloadServiceCertificatePdf, downloadRentReceiptPdf, downloadTenantStatementPdf, downloadRentRollPdf } from "./reportLazy.js";
 import { COMPANY, SIGNATORIES, PAYROLL_SIGNATORIES, ALL_SIGNATORIES, setReportCompany, setReportSignatories, setReportStaffContacts, signatureFor, signatoryFor, isSigImage, samePerson, sigContactLines, quoteSignatures } from "./reportConstants.js";
-import { downloadBankReportXlsx, downloadScheduleXlsx, downloadReportXlsx } from "./bankXlsxLazy.js";
+import { downloadBankReportXlsx, downloadScheduleXlsx, downloadReportXlsx, downloadBankTemplateXlsx } from "./bankXlsxLazy.js";
 import { GLA_LOGOTYPE, GLA_MARK, GLA_MARK_BG } from "./header.js";
 import {
   employeesApi, leaveApi, attendanceApi, appraisalsApi,
@@ -435,6 +435,7 @@ export default function App() {
     ]);
     if (settings && settings.company) setReportCompany(settings.company); // keep report letterhead in sync
     if (settings && settings.signatories) setReportSignatories(settings.signatories); // dynamic approved signatories
+    setBankTemplateSettings(settings && settings.bankTemplate, settings && settings.company); // Stanbic salary template
     setReportStaffContacts(employees); // signatories on staff print their employee-record phones & email
     setGeofences(settings && settings.geofences); // use the sites saved in Settings (falls back to defaults)
     setStore({ employees, leave, attendance, appraisals, stockItems, stockMovements, stockClosings, ledgerColumns, payrollRuns, suppliers, supplierSchedule, supplierRuns, advances, bankApprovals, requisitions, purchaseOrders, quotations, clients, creditNotes, opcostBeneficiaries, opcostSchedule, opcostRuns, settings });
@@ -5566,6 +5567,24 @@ function PayrollTracker({ runs, month, setMonth }) {
   );
 }
 
+/* Bank Template Report — the salary-credit instruction in the layout Stanbic
+   Bank supplied. The company's debit account (bank, branch, account name and
+   number, charges) is set in Settings → General → Bank template. */
+const BANK_TEMPLATE_DEFAULTS = { addressee: "The Manager", bankName: "Stanbic Bank", branch: "Garden City Branch", accountName: "", accountNumber: "", chargesBorneBy: "", currency: "UGX" };
+let BANK_TEMPLATE = { ...BANK_TEMPLATE_DEFAULTS };
+function setBankTemplateSettings(t, company) {
+  BANK_TEMPLATE = { ...BANK_TEMPLATE_DEFAULTS, ...(t && typeof t === "object" ? t : {}) };
+  if (!String(BANK_TEMPLATE.accountName || "").trim()) BANK_TEMPLATE.accountName = (company && company.name) || COMPANY.name;
+}
+function exportBankTemplate({ month, rows, signatories }) {
+  const bank = { ...BANK_TEMPLATE };
+  if (!String(bank.accountNumber || "").trim() && !window.confirm("The company's debit account number isn't set yet (Settings → General → Bank template).\n\nDownload the bank template with that field blank?")) return;
+  const d = new Date();
+  const dateText = `${String(d.getDate()).padStart(2, "0")}/${String(d.getMonth() + 1).padStart(2, "0")}/${d.getFullYear()}`;
+  const paid = (rows || []).filter((r) => (Number(r.amount) || 0) > 0);
+  return downloadBankTemplateXlsx({ bank, periodLabel: monthLabel(month), dateText, rows: paid, signatories, filename: `GLA-Bank-Template-Report-${month}.xlsx` });
+}
+
 function PayrollRunBar({ month, setMonth, months, run, cur, canProcess, onProcess, onMarkPaid, onSetCheque, processBlocked, payBlocked }) {
   const [cheque, setCheque] = useState(run ? (run.chequeNo || "") : "");
   useEffect(() => { setCheque(run ? (run.chequeNo || "") : ""); }, [run && run.id]);
@@ -5644,6 +5663,7 @@ function PayrollRunBar({ month, setMonth, months, run, cur, canProcess, onProces
       {run && <Input value={cheque} onChange={(e) => setCheque(e.target.value)} onBlur={() => onSetCheque && onSetCheque(cheque)} placeholder="Cheque No." title="Cheque number for the bank report (saved on this run)" style={{ width: 118, padding: "6px 9px", fontSize: 12.5 }} />}
       {run && <Btn onClick={bankReportPdf}><Landmark size={14} />Bank report (PDF)</Btn>}
       {run && <Btn onClick={bankReport}><Landmark size={14} />Bank report (Excel)</Btn>}
+      {run && <Btn onClick={() => exportBankTemplate({ month: run.month, signatories: PAYROLL_SIGNATORIES, rows: rowsPaid.map((rw) => ({ name: rw.name, bank: rw.bankName, account: rw.bankAccount, amount: rw.net })) })} title="Stanbic salary-credit template"><Landmark size={14} />Bank template report</Btn>}
       {run && <Btn onClick={exportRunPdf}><FileText size={14} />PDF</Btn>}
       {run && <Btn onClick={exportRun}><Download size={14} />Excel</Btn>}
     </div>
@@ -5848,6 +5868,7 @@ function LedgerLive({ ctx, prevMonthLabel, month = CURRENT_MONTH }) {
           <BankSignoffButton ctx={ctx} reportKey={bankKey} reportTitle="Staff Bank Payment Schedule Report" onDownload={(rec) => bankReportPdf(rec)} />
           <Btn size="sm" onClick={() => bankReportPdf()}><Landmark size={14} />Bank report (PDF)</Btn>
           <Btn size="sm" onClick={bankReport}><Landmark size={14} />Bank report (Excel)</Btn>
+          <Btn size="sm" onClick={() => exportBankTemplate({ month, signatories: bankSignatories(bankRec), rows: pdfEmps.map((e) => ({ name: fullName(e), bank: e.bankName, account: e.bankAccount, amount: ledgerNet(e, cols) })) })} title="Stanbic salary-credit template"><Landmark size={14} />Bank template report</Btn>
           <Btn size="sm" onClick={exportPdf}><FileText size={14} />Personal Report (PDF)</Btn>
           <Btn size="sm" onClick={exportXlsx}><Download size={14} />Personal Report (Excel)</Btn>
         </div>
@@ -11781,6 +11802,8 @@ function SettingsGeneral({ ctx, readOnly }) {
   const s = ctx.store.settings;
   const [c, setC] = useState({ ...s.company });
   const [p, setP] = useState({ ...s.payroll });
+  const [bt, setBt] = useState({ ...BANK_TEMPLATE_DEFAULTS, accountName: (s.company && s.company.name) || COMPANY.name, ...(s.bankTemplate || {}) });
+  const setB = (k) => (e) => { setBt({ ...bt, [k]: e.target.value }); setSaved(false); };
   const [sigs, setSigs] = useState(() => {
     const d = (Array.isArray(s.signatories) && s.signatories.length) ? s.signatories : ALL_SIGNATORIES;
     return [0, 1, 2].map((i) => ({ name: (d[i] && d[i].name) || "", title: (d[i] && d[i].title) || "", contact: (d[i] && d[i].contact) || "", email: (d[i] && d[i].email) || "", scope: (d[i] && d[i].scope === "payroll") ? "payroll" : "all", signature: (d[i] && isSigImage(d[i].signature) && d[i].signature) || "" }));
@@ -11804,7 +11827,9 @@ function SettingsGeneral({ ctx, readOnly }) {
   const save = async () => {
     const payroll = { ...p, nssfEmp: Number(p.nssfEmp) || 0, nssfEr: Number(p.nssfEr) || 0, wht: Number(p.wht) || 0, vat: Number(p.vat) || 0, payDay: Number(p.payDay) || 1 };
     const signatories = sigs.filter((x) => (x.name || "").trim()).map((x) => ({ name: x.name.trim(), title: (x.title || "").trim(), contact: (x.contact || "").trim(), email: (x.email || "").trim(), scope: x.scope === "payroll" ? "payroll" : "all", signature: isSigImage(x.signature) ? x.signature : "" }));
-    await settingsApi.update({ company: c, payroll, signatories });
+    const bankTemplate = Object.fromEntries(Object.entries(bt).map(([k, v]) => [k, String(v || "").trim()]));
+    await settingsApi.update({ company: c, payroll, signatories, bankTemplate });
+    setBankTemplateSettings(bankTemplate, c);
     setReportCompany(c);
     setReportSignatories(signatories);
     await ctx.reload(); setSaved(true);
@@ -11837,6 +11862,18 @@ function SettingsGeneral({ ctx, readOnly }) {
           </div>
         </Card>
       </div>
+      <Card style={{ marginTop: 16 }}>
+        <CardHead title="Bank template (salary credit)" sub="Printed on Payroll → Bank template report — the salary instruction in the layout Stanbic Bank supplied" />
+        <div style={{ padding: 20, display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(200px, 1fr))", gap: 12 }}>
+          <Field label="Addressed to"><Input value={bt.addressee} onChange={setB("addressee")} disabled={readOnly} placeholder="The Manager" /></Field>
+          <Field label="Bank"><Input value={bt.bankName} onChange={setB("bankName")} disabled={readOnly} placeholder="Stanbic Bank" /></Field>
+          <Field label="Branch"><Input value={bt.branch} onChange={setB("branch")} disabled={readOnly} placeholder="Garden City Branch" /></Field>
+          <Field label="Debit account name"><Input value={bt.accountName} onChange={setB("accountName")} disabled={readOnly} /></Field>
+          <Field label="Debit account number" required><Input value={bt.accountNumber} onChange={setB("accountNumber")} disabled={readOnly} inputMode="numeric" placeholder="Company account the salaries are paid from" /></Field>
+          <Field label="Charges borne by"><Input value={bt.chargesBorneBy} onChange={setB("chargesBorneBy")} disabled={readOnly} placeholder="e.g. Global Link Associates Ltd" /></Field>
+          <Field label="Currency"><Input value={bt.currency} onChange={setB("currency")} disabled={readOnly} placeholder="UGX" /></Field>
+        </div>
+      </Card>
       <Card style={{ marginTop: 16 }}>
         <CardHead title="Approved signatories" sub="Printed as the approving authority on purchase orders, payment vouchers and reports" />
         <div style={{ padding: 20, display: "grid", gap: 12 }}>

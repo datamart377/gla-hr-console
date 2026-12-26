@@ -59,6 +59,11 @@ router.put("/", async (req, res, next) => {
       patch.roles = patch.roles.filter((r) => r && r.id !== "admin");
       if (adminRole) patch.roles.unshift(adminRole);
     }
+    let prevBankTemplate = null;
+    if (patch.bankTemplate) {
+      const cur = await query(`SELECT value->'bankTemplate' AS t FROM settings WHERE key = $1`, [KEY]);
+      prevBankTemplate = cur.rows[0] ? cur.rows[0].t : null;
+    }
     const { rows } = await query(
       `INSERT INTO settings (key, value) VALUES ($1, $2::jsonb)
        ON CONFLICT (key) DO UPDATE SET value = settings.value || $2::jsonb, updated_at = now()
@@ -71,7 +76,9 @@ router.put("/", async (req, res, next) => {
     const keys = Object.keys(patch);
     if (patch.roles) audit(req, "permissions_changed", "high", `${req.user.email} changed role permissions`, { keys }).catch(() => {});
     if (patch.signatories) audit(req, "signatories_changed", "high", `${req.user.email} changed the approved signatories / signatures`, { keys }).catch(() => {});
-    const other = keys.filter((k) => !["roles", "signatories"].includes(k));
+    // The salary debit account printed on the bank template: alert if it changes.
+    if (patch.bankTemplate && JSON.stringify(patch.bankTemplate) !== JSON.stringify(prevBankTemplate)) audit(req, "bank_template_changed", "high", `${req.user.email} changed the salary debit account / bank template details`, { keys: ["bankTemplate"] }).catch(() => {});
+    const other = keys.filter((k) => !["roles", "signatories", "bankTemplate"].includes(k));
     if (other.length) audit(req, "settings_changed", "info", `${req.user.email} changed settings: ${other.join(", ")}`, { keys: other }).catch(() => {});
     res.json(rows[0].value);
   } catch (e) { next(e); }

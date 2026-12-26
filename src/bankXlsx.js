@@ -7,6 +7,7 @@
    ------------------------------------------------------------------------- */
 import ExcelJS from "exceljs";
 import JSZip from "jszip";
+import { numberToWords } from "./numberWords.js";
 import { COMPANY, SIGNATORIES, signatureFor, isSigImage, titleEyebrow, sigContactLines, signatoryFor } from "./reportConstants.js";
 
 // Signature/stamp image for a signer (explicit, else by name; never pending).
@@ -513,4 +514,140 @@ export async function downloadReportXlsx({ filename, eyebrow = "Report", title, 
   ws.headerFooter.evenFooter = ws.headerFooter.oddFooter;
   const buf = await finishWorkbook(wb);
   triggerDownload(new Blob([buf], { type: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" }), filename || "GLA-Report.xlsx");
+}
+
+/* -------------------------------------------------------------------------
+   Bank Template Report — the salary-credit instruction in the layout Stanbic
+   Bank supplied (letter to the branch manager, Debit Customer Details, Salary
+   Schedule, customer signatories, form-delivered-by and bank official-use
+   boxes). Four columns: Beneficiary Name · Bank Name · Account Number · Amount.
+   ------------------------------------------------------------------------- */
+export async function downloadBankTemplateXlsx({ bank = {}, periodLabel, dateText, rows, signatories = [], filename, wordsFor }) {
+  const SB = argb("4472C4"), SB_DARK = argb("1F3864"), SB_FILL = argb("DCE3F1"), SB_HEAD = argb("2E64B5"), GREY = argb("E7E6E6");
+  const wb = new ExcelJS.Workbook();
+  const ws = wb.addWorksheet("Bank Template", {
+    pageSetup: { paperSize: 9, orientation: "portrait", fitToPage: true, fitToWidth: 1, fitToHeight: 0, margins: { left: 0.4, right: 0.4, top: 0.5, bottom: 0.5, header: 0.3, footer: 0.3 } },
+    views: [{ showGridLines: false }],
+  });
+  ws.columns = [{ width: 44 }, { width: 26 }, { width: 22 }, { width: 18 }];
+  const f = (o = {}) => ({ name: "Arial", size: 10, color: { argb: SB_DARK }, ...o });
+  const edge = { style: "thin", color: { argb: SB_DARK } };
+  const box = { top: edge, left: edge, right: edge, bottom: edge };
+  const style = (cell, { font, fill, align, border = true, numFmt } = {}) => {
+    cell.font = font || f();
+    if (fill) cell.fill = solid(fill);
+    cell.alignment = { vertical: "middle", wrapText: true, ...(align || {}) };
+    if (border) cell.border = box;
+    if (numFmt) cell.numFmt = numFmt;
+  };
+  const merge = (r, a, b) => ws.mergeCells(r, a, r, b);
+  const plain = (vals, font) => { const row = ws.addRow(vals); row.eachCell((c) => { c.font = font || f(); c.alignment = { vertical: "middle" }; }); return row; };
+
+  // Letter heading.
+  plain([bank.addressee || "The Manager"]);
+  plain([bank.bankName || "Stanbic Bank"]);
+  plain([bank.branch || ""]);
+  const dRow = plain(["Date:", "", dateText || ""]);
+  dRow.getCell(3).alignment = { horizontal: "left", vertical: "middle" };
+  ws.addRow([]);
+  plain(["Dear Sir / Madam:"]);
+  const intro = plain([`Please credit our employees' accounts for the ${periodLabel} salary period according to the instructions below.`]);
+  merge(intro.number, 1, 4);
+  ws.addRow([]).height = 6;
+
+  // Debit Customer Details.
+  const section = (text) => { const r = ws.addRow([text]); merge(r.number, 1, 4); style(r.getCell(1), { font: f({ bold: true, color: { argb: WHITE } }), fill: SB }); r.height = 17; return r; };
+  section("Debit Customer Details");
+  const total = rows.reduce((t, r) => t + (Math.round(Number(r.amount) || 0)), 0);
+  const kv4 = (l1, v1, l2, v2) => {
+    const r = ws.addRow([l1, v1, l2, v2]);
+    style(r.getCell(1)); style(r.getCell(2), { fill: SB_FILL }); style(r.getCell(3)); style(r.getCell(4), { fill: SB_FILL });
+    asTextId(r.getCell(2)); asTextId(r.getCell(4)); r.height = 17; return r;
+  };
+  kv4("Account Name:", bank.accountName || "", "Account Number:", bank.accountNumber || "");
+  kv4("Charges Borne By:", bank.chargesBorneBy || "", "Currency:", bank.currency || "UGX");
+  const figRow = ws.addRow(["Total Amount (in figures):", null]);
+  merge(figRow.number, 2, 4); style(figRow.getCell(1)); style(figRow.getCell(2), { fill: SB_FILL, numFmt: "#,##0", align: { horizontal: "right" }, font: f({ bold: true }) });
+  [3, 4].forEach((c) => { figRow.getCell(c).border = box; });
+  figRow.height = 17;
+  const wordsRow = ws.addRow(["Total Amount (in words):", (wordsFor ? wordsFor(total) : `${numberToWords(total)} ${(bank.currency || "UGX") === "UGX" ? "Uganda Shillings" : bank.currency} only`)]);
+  merge(wordsRow.number, 2, 4); style(wordsRow.getCell(1)); style(wordsRow.getCell(2), { fill: SB_FILL, font: f({ bold: true }) });
+  [3, 4].forEach((c) => { wordsRow.getCell(c).border = box; });
+  wordsRow.height = 30;
+  ws.addRow([]).height = 6;
+
+  // Salary Schedule.
+  section("Salary Schedule");
+  const head = ws.addRow(["Beneficiary Name", "Beneficiary Bank Name", "Beneficiary Account Number", "Amount"]);
+  head.eachCell((c, i) => style(c, { font: f({ bold: true }), fill: GREY, align: { horizontal: i === 1 ? "left" : "center" } }));
+  head.height = 28;
+  const first = head.number + 1;
+  rows.forEach((r) => {
+    const row = ws.addRow([r.name || "", r.bank || "", r.account ? String(r.account) : "", Math.round(Number(r.amount) || 0)]);
+    style(row.getCell(1), { font: f({ color: { argb: BLACK } }) });
+    style(row.getCell(2), { font: f({ color: { argb: BLACK } }) });
+    style(row.getCell(3), { font: f({ color: { argb: BLACK } }), align: { horizontal: "center" } }); asTextId(row.getCell(3));
+    style(row.getCell(4), { font: f({ color: { argb: BLACK } }), numFmt: "#,##0", align: { horizontal: "right" } });
+    row.height = 16;
+  });
+  const last = first + rows.length - 1;
+  const totRow = ws.addRow(["TOTAL", "", "", null]);
+  merge(totRow.number, 1, 3);
+  style(totRow.getCell(1), { font: f({ bold: true }), fill: GREY, align: { horizontal: "right" } });
+  [2, 3].forEach((c) => { totRow.getCell(c).border = box; });
+  style(totRow.getCell(4), { font: f({ bold: true }), fill: GREY, numFmt: "#,##0", align: { horizontal: "right" } });
+  totRow.height = 18;
+  // Totals are live formulas, so a corrected amount updates both totals.
+  const sumF = rows.length ? `SUM(D${first}:D${last})` : "0";
+  totRow.getCell(4).value = { formula: sumF, result: total };
+  figRow.getCell(2).value = { formula: `D${totRow.number}`, result: total };
+  ws.addRow([]).height = 12;
+
+  // Customer's signatures (approved payroll signatories, with their images).
+  const sh = ws.addRow(["Customer's Signature/s", "Signatory 1", "Signatory 2", "Signatory 3"]);
+  style(sh.getCell(1), { font: f({ bold: true, size: 12, color: { argb: WHITE } }), fill: SB_HEAD });
+  [2, 3, 4].forEach((c) => style(sh.getCell(c), { font: f({ bold: true, size: 12 }), fill: GREY, align: { horizontal: "center" } }));
+  sh.height = 20;
+  const sigRow = ws.addRow(["", "", "", ""]);
+  sigRow.height = 58;
+  style(sigRow.getCell(1), { fill: SB_HEAD });
+  [2, 3, 4].forEach((c) => style(sigRow.getCell(c), { fill: SB_FILL }));
+  const nameRow = ws.addRow(["", ...[0, 1, 2].map((i) => (signatories[i] && signatories[i].name && !signatories[i].pending ? [signatories[i].name, signatories[i].title].filter(Boolean).join("\n") : ""))]);
+  nameRow.height = 26;
+  style(nameRow.getCell(1), { fill: SB_HEAD });
+  [2, 3, 4].forEach((c) => style(nameRow.getCell(c), { fill: SB_FILL, font: f({ size: 8.5, bold: true }), align: { horizontal: "center" } }));
+  ws.mergeCells(sh.number + 1, 1, nameRow.number, 1);
+  signatories.slice(0, 3).forEach((x, i) => { const img = sigImg(x); if (img) placeSig(wb, ws, img, i + 1, sigRow.number, 52, 1); });
+  ws.addRow([]).height = 6;
+
+  // Form delivered by.
+  const fh = ws.addRow(["Form Delivered By", "Full Name", "Signature", "Date and Time"]);
+  style(fh.getCell(1), { font: f({ bold: true, size: 12, color: { argb: WHITE } }), fill: SB_HEAD });
+  [2, 3, 4].forEach((c) => style(fh.getCell(c), { font: f({ bold: true, size: 12 }), fill: GREY, align: { horizontal: "center" } }));
+  fh.height = 20;
+  const fr = ws.addRow(["☐ Account Signatory\n☐ Agent", "", "", ""]);
+  style(fr.getCell(1), { font: f({ size: 11 }) });
+  [2, 3, 4].forEach((c) => style(fr.getCell(c), { fill: SB_FILL }));
+  fr.height = 36;
+  ws.addRow([]).height = 6;
+
+  // For official use.
+  const oh = ws.addRow(["For Official Use (bank signatures and stamps only)"]);
+  merge(oh.number, 1, 4);
+  oh.getCell(1).value = { richText: [{ text: "For Official Use ", font: f({ bold: true, size: 12, color: { argb: WHITE } }) }, { text: "(bank signatures and stamps only)", font: f({ italic: true, size: 12, color: { argb: WHITE } }) }] };
+  style(oh.getCell(1), { font: f({ bold: true, size: 12, color: { argb: WHITE } }), fill: SB_HEAD });
+  oh.height = 20;
+  const ou = ws.addRow(["Signature Verification and Call-back Confirmation", "", "Authorized Signatory 1", "Authorized Signatory 2"]);
+  merge(ou.number, 1, 2);
+  [1, 3, 4].forEach((c) => style(ou.getCell(c), { font: f({ bold: true, size: 11 }), align: { horizontal: "center" } }));
+  ou.getCell(2).border = box;
+  ou.height = 32;
+  const ob = ws.addRow(["", "", "", ""]);
+  merge(ob.number, 1, 2);
+  [1, 2, 3, 4].forEach((c) => { ob.getCell(c).border = box; });
+  ob.height = 90;
+
+  ws.pageSetup.printArea = `A1:D${ob.number}`;
+  const out = await finishWorkbook(wb);
+  triggerDownload(new Blob([out], { type: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" }), filename || "GLA-Bank-Template-Report.xlsx");
 }
