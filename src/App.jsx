@@ -5599,6 +5599,8 @@ function PayrollRunBar({ month, setMonth, months, run, cur, canProcess, onProces
   const bankReport = () => downloadBankReportXlsx({
     subtitle: `${monthLabel(run.month)} · net salaries payable`,
     chequeNo: cheque,
+    qr: [`Month paid: ${monthLabel(run.month)}`, `Cheque No: ${cheque || "not recorded"}`, `Net payable: UGX ${fmtN(rowsPaid.reduce((s, r) => s + r.net, 0))}`,
+      run.status === "Paid" ? `Status: Paid ${fmtDate(run.paidAt)}` : `Status: Processed, awaiting payment`],
     rows: rowsPaid.map((rw, i) => ({ no: i + 1, name: rw.name, account: rw.bankAccount, bank: rw.bankName, branch: rw.bankBranch, net: rw.net })),
     filename: `GLA-Bank-Report-${run.month}.xlsx`,
     signatories: PAYROLL_SIGNATORIES,
@@ -5808,6 +5810,7 @@ function LedgerLive({ ctx, prevMonthLabel, month = CURRENT_MONTH }) {
     subtitle: `${monthLabel(month)} · net salaries payable`,
     chequeNo,
     signatories: bankSignatories(bankRec),
+    qr: [`Month paid: ${monthLabel(month)}`, `Cheque No: ${chequeNo || "not recorded"}`, `Net payable: UGX ${fmtN(pdfEmps.reduce((s, e) => s + ledgerNet(e, cols), 0))}`, "Status: Draft (not processed)"],
     rows: pdfEmps.map((e, i) => ({ no: i + 1, name: fullName(e), account: e.bankAccount, bank: e.bankName, branch: e.bankBranch, net: ledgerNet(e, cols) })), // same staff as the PDF
     filename: "GLA-Bank-Report.xlsx",
   });
@@ -6175,6 +6178,7 @@ function SupplierSnapshot({ run, ctx, kind }) {
     subtitle: `Schedule date: ${fmtDate(run.scheduleDate)} · net payable to ${K.many}`,
     chequeNo: cheque || "__________________________",
     signatories: bankSignatories(bankRec),
+    qr: [`Payment date: ${fmtDate(run.scheduleDate)} (${monthLabel(String(run.scheduleDate || "").slice(0, 7) || CURRENT_MONTH)})`, `Cheque No: ${cheque || "not recorded"}`, `Net payable: UGX ${fmtN(t.net)}`, `Status: Processed ${fmtDate(run.processedAt)}`],
     rows: rows.map((r) => ({ no: r.no, name: r.name, account: r.bankAccount, bank: r.bankName, branch: r.bankBranch, net: r.net })),
     filename: `GLA-${K.file}-Bank-Report-${run.scheduleDate}.xlsx`,
   });
@@ -6635,6 +6639,7 @@ function SupplierDraft({ ctx, date, setDate, kind }) {
     subtitle: `Schedule date: ${fmtDate(date)} · net payable to ${K.many}`,
     chequeNo: chequeNo || "__________________________",
     signatories: bankSignatories(bankRec),
+    qr: [`Payment date: ${fmtDate(date)} (${monthLabel(String(date || "").slice(0, 7) || CURRENT_MONTH)})`, `Cheque No: ${chequeNo || "not recorded"}`, `Net payable: UGX ${fmtN(t.net)}`, "Status: Draft (not processed)"],
     rows: payable.map((r, i) => ({ no: i + 1, name: r.name, account: r.bankAccount, bank: r.bankName, branch: r.bankBranch, net: r.net })),
     filename: `GLA-${K.file}-Bank-Report-${date}.xlsx`,
   });

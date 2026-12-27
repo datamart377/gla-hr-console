@@ -8,6 +8,7 @@
 import ExcelJS from "exceljs";
 import JSZip from "jszip";
 import { numberToWords } from "./numberWords.js";
+import qrcode from "qrcode-generator";
 import { COMPANY, SIGNATORIES, signatureFor, isSigImage, titleEyebrow, sigContactLines, signatoryFor } from "./reportConstants.js";
 
 // Signature/stamp image for a signer (explicit, else by name; never pending).
@@ -100,6 +101,56 @@ const refCode = () => {
 const todayLong = () =>
   new Date().toLocaleDateString("en-US", { weekday: "long", year: "numeric", month: "long", day: "numeric" });
 
+// Verification QR as a PNG (with a white quiet zone and a "SCAN TO VERIFY"
+// caption baked in), drawn on a canvas so Excel, Numbers and Sheets all show it.
+function qrPng(text, px = 300) {
+  try {
+    const qr = qrcode(0, String(text || "").length > 160 ? "L" : "M");
+    qr.addData(String(text || "")); qr.make();
+    const n = qr.getModuleCount(), pad = Math.round(px * 0.06), cell = (px - pad * 2) / n, capH = Math.round(px * 0.13);
+    const cv = document.createElement("canvas"); cv.width = px; cv.height = px + capH;
+    const g = cv.getContext("2d");
+    g.fillStyle = "#fff"; g.fillRect(0, 0, cv.width, cv.height);
+    g.fillStyle = "#161616";
+    for (let r = 0; r < n; r++) for (let c = 0; c < n; c++) if (qr.isDark(r, c)) g.fillRect(Math.floor(pad + c * cell), Math.floor(pad + r * cell), Math.ceil(cell), Math.ceil(cell));
+    g.fillStyle = "#5A3A2A"; g.font = `700 ${Math.round(px * 0.075)}px Arial, sans-serif`; g.textAlign = "center"; g.textBaseline = "middle";
+    g.fillText("SCAN TO VERIFY", px / 2, px + capH / 2 - 2);
+    return { b64: cv.toDataURL("image/png").split(",")[1], ratio: px / (px + capH) };
+  } catch (e) { return null; }
+}
+// Same wording as the PDF reports' QR: company, title, detail lines, reference.
+const qrTextFor = (title, lines, ref) => [COMPANY.name, title || "Document", ...(lines || []).filter(Boolean), `Ref: ${ref}`].join("\n");
+
+// Letterhead for an N-column sheet: the GLA banner (height capped, as on the
+// PDFs) on the left, the verification QR on the right, then the brown/clay rule.
+function drawLetterheadXlsx(wb, ws, N, qrText) {
+  const colPx = (i) => Math.round(((ws.columns && ws.columns[i] && ws.columns[i].width) || 9) * 7 + 5);
+  const sheetPx = Array.from({ length: N }, (_, i) => colPx(i)).reduce((a, b) => a + b, 0);
+  const qrW = qrText ? 104 : 0;
+  let bannerW = Math.min(640, sheetPx - (qrW ? qrW + 16 : 0)), bannerH = Math.round(bannerW / GLA_HEADER_RATIO);
+  if (bannerH > 150) { bannerH = 150; bannerW = Math.round(bannerH * GLA_HEADER_RATIO); }
+  // Row heights are in points (15 pt = 20 px), so size the band in pixels.
+  const first = ws.rowCount + 1, rowH = 15, rowPx = 20;
+  const qrHpx = qrW ? Math.round(qrW / 0.885) : 0;
+  const nRows = Math.ceil((Math.max(bannerH, qrHpx) + 6) / rowPx);
+  for (let i = 0; i < nRows; i++) { const r = ws.addRow([""]); r.height = rowH; }
+  const ruleRow = ws.addRow([""]);
+  for (let c = 1; c <= N; c++) ruleRow.getCell(c).border = { bottom: { style: "medium", color: { argb: c <= Math.max(1, Math.floor(N / 3)) ? ORANGE : NAVY } } };
+  try { const id = wb.addImage({ base64: GLA_HEADER, extension: "png" }); ws.addImage(id, { tl: { col: 0.05, row: first - 1 + 0.1 }, ext: { width: bannerW, height: bannerH } }); } catch (e) { /* header optional */ }
+  if (qrText) {
+    const q = qrPng(qrText);
+    if (q) {
+      const h = Math.round(qrW / q.ratio);
+      let left = sheetPx - qrW - 2, col = 0;
+      while (col < N - 1 && left >= colPx(col)) { left -= colPx(col); col++; }
+      try {
+        const id = wb.addImage({ base64: q.b64, extension: "png" });
+        ws.addImage(id, { tl: { nativeCol: col, nativeColOff: Math.round(left * 9525), nativeRow: first - 1, nativeRowOff: 9525 * 2 }, ext: { width: qrW, height: h }, editAs: "oneCell" });
+      } catch (e) { /* QR optional */ }
+    }
+  }
+}
+
 const fnt = (o = {}) => ({ name: "Calibri", size: 10, color: { argb: BODY }, ...o });
 const solid = (c) => ({ type: "pattern", pattern: "solid", fgColor: { argb: c } });
 // Full thin border on all four sides — used only for the table (header + rows + total).
@@ -179,7 +230,7 @@ function drawSignatoryBlock(wb, ws, signatories, N) {
  * @param {Array}  p.rows      [{ no, name, account, bank, branch, net }]
  * @param {string} p.filename  output file name (.xlsx)
  */
-export async function downloadBankReportXlsx({ title = "Staff Bank Payment Schedule Report", eyebrow = "PAYMENT", nameHeader = "Name", subtitle, chequeNo, rows, filename, signatories = null }) {
+export async function downloadBankReportXlsx({ title = "Staff Bank Payment Schedule Report", eyebrow = "PAYMENT", nameHeader = "Name", subtitle, chequeNo, rows, filename, signatories = null, qr = null }) {
   const total = rows.reduce((s, r) => s + (Number(r.net) || 0), 0);
   const wb = new ExcelJS.Workbook();
   const ws = wb.addWorksheet("Bank Report", {
@@ -198,23 +249,14 @@ export async function downloadBankReportXlsx({ title = "Staff Bank Payment Sched
 
   // Master header banner (logo + company name + tagline + address, baked in) across
   // the top, then a brown/clay split rule. The banner image already carries the address.
-  const letterhead = () => {
-    const first = ws.rowCount + 1;
-    const bannerW = 640, bannerH = Math.round(bannerW / GLA_HEADER_RATIO);
-    const rowH = 15, nRows = Math.ceil(bannerH / rowH);
-    for (let i = 0; i < nRows; i++) bandRow("", { height: rowH });
-    const ruleRow = ws.addRow([""]); merge(ruleRow.number, 1, NCOLS);
-    for (let c = 1; c <= NCOLS; c++) ruleRow.getCell(c).border = { bottom: { style: "medium", color: { argb: c <= 2 ? ORANGE : NAVY } } };
-    try { const id = wb.addImage({ base64: GLA_HEADER, extension: "png" }); ws.addImage(id, { tl: { col: 0.05, row: first - 1 + 0.1 }, ext: { width: bannerW, height: bannerH } }); } catch (e) { /* header optional */ }
-  };
-
-  letterhead();
+  const ref = refCode();
+  drawLetterheadXlsx(wb, ws, NCOLS, Array.isArray(qr) && qr.length ? qrTextFor(title, qr, ref) : null);
   ws.addRow([]);
 
   // Title block — eyebrow, title (left) + ref (right), subtitle (left) + generated (right).
   const label = titleEyebrow(eyebrow, title); // never repeat the title above itself
   if (label) bandRow(label, { font: fnt({ size: 9, bold: true, color: { argb: ORANGE } }) });
-  const tr = ws.addRow([title, "", "", "", refCode(), ""]);
+  const tr = ws.addRow([title, "", "", "", ref, ""]);
   merge(tr.number, 1, 4); merge(tr.number, 5, 6); tr.height = 22;
   tr.getCell(1).font = fnt({ size: 16, bold: true, color: { argb: INK } });
   tr.getCell(1).alignment = { horizontal: "left", vertical: "middle" };
@@ -542,6 +584,18 @@ export async function downloadBankTemplateXlsx({ bank = {}, periodLabel, dateTex
   };
   const merge = (r, a, b) => ws.mergeCells(r, a, r, b);
   const plain = (vals, font) => { const row = ws.addRow(vals); row.eachCell((c) => { c.font = font || f(); c.alignment = { vertical: "middle" }; }); return row; };
+
+  // GLA letterhead + verification QR, then the letter heading.
+  const ref = refCode();
+  const tot0 = rows.reduce((t, r) => t + (Math.round(Number(r.amount) || 0)), 0);
+  drawLetterheadXlsx(wb, ws, 4, qrTextFor("Bank Template Report", [
+    `Salary period: ${periodLabel}`,
+    `Debit A/C: ${bank.accountNumber || "not set"}${bank.bankName ? " (" + bank.bankName + ")" : ""}`,
+    `Beneficiaries: ${rows.length}`,
+    `Total: ${bank.currency || "UGX"} ${tot0.toLocaleString("en-US")}`,
+  ], ref));
+  const refRow = ws.addRow(["", "", "", ref]);
+  refRow.getCell(4).font = f({ size: 8, color: { argb: MUTED } }); refRow.getCell(4).alignment = { horizontal: "right" };
 
   // Letter heading.
   plain([bank.addressee || "The Manager"]);
