@@ -5572,7 +5572,16 @@ function PayrollTracker({ runs, month, setMonth }) {
    Accounts (bank, branch, account name and number, charges) are kept in
    Settings → General → Company bank accounts; Stanbic is the first. */
 const BANK_TEMPLATE_DEFAULTS = { addressee: "The Manager", bankName: "Stanbic Bank", branch: "Garden City Branch", accountName: "", accountNumber: "", chargesBorneBy: "", currency: "UGX" };
-const BLANK_BANK_ACCOUNT = { addressee: "The Manager", bankName: "", branch: "", accountName: "", accountNumber: "", chargesBorneBy: "", currency: "UGX" };
+const BLANK_BANK_ACCOUNT = { addressee: "The Manager", bankName: "", branch: "", accountName: "", accountNumber: "", chargesBorneBy: "", currency: "UGX", template: "" };
+// Template layouts. Each bank account uses one; Stanbic accounts default to
+// Stanbic's own form, other banks to the standard GLA salary instruction until
+// they supply a form of their own.
+const BANK_TEMPLATES = [
+  { id: "stanbic", label: "Stanbic Bank form", hint: "The salary-credit form Stanbic Bank supplied" },
+  { id: "standard", label: "Standard salary instruction", hint: "GLA letter for banks without their own form" },
+];
+const templateFor = (a) => (a && BANK_TEMPLATES.some((t) => t.id === a.template)) ? a.template : (/stanbic/i.test((a && a.bankName) || "") ? "stanbic" : "standard");
+const templateLabel = (a) => (BANK_TEMPLATES.find((t) => t.id === templateFor(a)) || BANK_TEMPLATES[1]).label;
 // Saved accounts, else the single Stanbic account saved before multi-account support.
 function normalizeBankAccounts(settings) {
   const st = settings || {};
@@ -5596,10 +5605,10 @@ function exportBankTemplate({ month, rows, signatories, account }) {
   const dateText = `${String(d.getDate()).padStart(2, "0")}/${String(d.getMonth() + 1).padStart(2, "0")}/${d.getFullYear()}`;
   const paid = (rows || []).filter((r) => (Number(r.amount) || 0) > 0);
   const slug = (bank.bankName || "Bank").trim().replace(/[^A-Za-z0-9]+/g, "-").replace(/^-|-$/g, "") || "Bank";
-  return downloadBankTemplateXlsx({ bank, title, periodLabel: monthLabel(month), dateText, rows: paid, signatories, filename: `GLA-${slug}-Template-Report-${month}.xlsx` });
+  return downloadBankTemplateXlsx({ bank, title, layout: templateFor(bank), periodLabel: monthLabel(month), dateText, rows: paid, signatories, filename: `GLA-${slug}-Template-Report-${month}.xlsx` });
 }
-// One button per payroll: straight to the report when there is one account,
-// otherwise a short menu to pick which bank account pays.
+// Bank template dropdown: pick the bank account that pays; the report is built
+// with that bank's template (Stanbic's own form, or the standard instruction).
 function BankTemplateButton({ size, build }) {
   const [open, setOpen] = useState(false);
   const ref = React.useRef(null);
@@ -5611,18 +5620,19 @@ function BankTemplateButton({ size, build }) {
     return () => { document.removeEventListener("mousedown", close); document.removeEventListener("keydown", esc); };
   }, [open]);
   const accts = BANK_ACCOUNTS;
-  if (accts.length <= 1) return <Btn size={size} onClick={() => build(accts[0])} title="Salary-credit instruction for the bank"><Landmark size={14} />{bankTitle(accts[0])}</Btn>;
   return (
     <div ref={ref} style={{ position: "relative", display: "inline-block" }}>
-      <Btn size={size} onClick={() => setOpen((o) => !o)} aria-haspopup="menu" aria-expanded={open}><Landmark size={14} />Bank Template Report<ChevronDown size={13} /></Btn>
+      <Btn size={size} onClick={() => setOpen((o) => !o)} aria-haspopup="menu" aria-expanded={open} title="Choose the paying bank — its template is used"><Landmark size={14} />Bank Template Report<ChevronDown size={13} /></Btn>
       {open && (
         <div role="menu" style={{ position: "absolute", right: 0, top: "calc(100% + 4px)", zIndex: 60, minWidth: 280, padding: 6, background: "var(--bg-elevated)", border: "1px solid var(--border)", borderRadius: 10, boxShadow: "0 10px 30px rgba(0,0,0,.14)" }}>
+          <div style={{ padding: "4px 10px 6px", fontSize: 10.5, letterSpacing: ".05em", textTransform: "uppercase", color: "var(--muted)", fontWeight: 600 }}>Select the paying bank</div>
           {accts.map((a) => (
             <button key={a.id} role="menuitem" onClick={() => { setOpen(false); build(a); }}
               style={{ display: "block", width: "100%", textAlign: "left", padding: "8px 10px", border: 0, borderRadius: 8, background: "transparent", cursor: "pointer", color: "var(--text)" }}
               onMouseEnter={(e) => { e.currentTarget.style.background = "var(--surface-2)"; }} onMouseLeave={(e) => { e.currentTarget.style.background = "transparent"; }}>
               <div style={{ fontWeight: 600, fontSize: 13 }}>{bankTitle(a)}{a.isDefault && <span style={{ marginLeft: 6, fontSize: 11, color: "var(--muted)", fontWeight: 500 }}>default</span>}</div>
               <div style={{ fontSize: 11.5, color: "var(--text-2)" }}>{[a.branch, "A/C " + last4(a.accountNumber)].filter(Boolean).join(" · ")}</div>
+              <div style={{ fontSize: 11, color: "var(--muted)" }}>Template: {templateLabel(a)}</div>
             </button>
           ))}
         </div>
@@ -11882,7 +11892,7 @@ function SettingsGeneral({ ctx, readOnly }) {
   const save = async () => {
     const payroll = { ...p, nssfEmp: Number(p.nssfEmp) || 0, nssfEr: Number(p.nssfEr) || 0, wht: Number(p.wht) || 0, vat: Number(p.vat) || 0, payDay: Number(p.payDay) || 1 };
     const signatories = sigs.filter((x) => (x.name || "").trim()).map((x) => ({ name: x.name.trim(), title: (x.title || "").trim(), contact: (x.contact || "").trim(), email: (x.email || "").trim(), scope: x.scope === "payroll" ? "payroll" : "all", signature: isSigImage(x.signature) ? x.signature : "" }));
-    const bankAccounts = accts.map((x) => ({ id: x.id, isDefault: !!x.isDefault, ...Object.fromEntries(["addressee", "bankName", "branch", "accountName", "accountNumber", "chargesBorneBy", "currency"].map((k) => [k, String(x[k] || "").trim()])) }));
+    const bankAccounts = accts.map((x) => ({ id: x.id, isDefault: !!x.isDefault, ...Object.fromEntries(["addressee", "bankName", "branch", "accountName", "accountNumber", "chargesBorneBy", "currency", "template"].map((k) => [k, String(x[k] || "").trim()])) }));
     const unnamed = bankAccounts.findIndex((x) => !x.bankName);
     if (unnamed >= 0) { const m = `Bank account ${unnamed + 1} needs a bank name.`; setAcctErr(m); alert(m); return; }
     const dupe = bankAccounts.find((x, i) => x.accountNumber && bankAccounts.findIndex((y) => y.accountNumber === x.accountNumber) !== i);
@@ -11923,7 +11933,7 @@ function SettingsGeneral({ ctx, readOnly }) {
         </Card>
       </div>
       <Card style={{ marginTop: 16 }}>
-        <CardHead title="Company bank accounts (salary credit)" sub="Each account gets its own Bank Template Report on Payroll, in the layout Stanbic Bank supplied. Add every bank the company pays salaries from."
+        <CardHead title="Company bank accounts (salary credit)" sub="Payroll → Bank Template Report lists these banks; the one you pick is printed with its template. Add every bank the company pays salaries from."
           right={!readOnly && <Btn size="sm" onClick={addAcct}><Plus size={14} />Add account</Btn>} />
         <div style={{ padding: 20, display: "grid", gap: 14 }}>
           {accts.map((a, i) => (
@@ -11942,6 +11952,10 @@ function SettingsGeneral({ ctx, readOnly }) {
                 <Field label="Debit account number" required><Input value={a.accountNumber} onChange={setA(i, "accountNumber")} disabled={readOnly} inputMode="numeric" placeholder="Company account salaries are paid from" /></Field>
                 <Field label="Charges borne by"><Input value={a.chargesBorneBy} onChange={setA(i, "chargesBorneBy")} disabled={readOnly} placeholder="e.g. Global Link Associates Ltd" /></Field>
                 <Field label="Currency"><Input value={a.currency} onChange={setA(i, "currency")} disabled={readOnly} placeholder="UGX" /></Field>
+                <Field label="Template" hint={(BANK_TEMPLATES.find((t) => t.id === templateFor(a)) || {}).hint}>
+                  <Select value={a.template || ""} onChange={setA(i, "template")} disabled={readOnly}
+                    options={[{ value: "", label: `Automatic (${templateLabel({ bankName: a.bankName })})` }, ...BANK_TEMPLATES.map((t) => ({ value: t.id, label: t.label }))]} />
+                </Field>
               </div>
             </div>
           ))}

@@ -564,8 +564,13 @@ export async function downloadReportXlsx({ filename, eyebrow = "Report", title, 
    Schedule, customer signatories, form-delivered-by and bank official-use
    boxes). Four columns: Beneficiary Name · Bank Name · Account Number · Amount.
    ------------------------------------------------------------------------- */
-export async function downloadBankTemplateXlsx({ bank = {}, title = "", periodLabel, dateText, rows, signatories = [], filename, wordsFor }) {
-  const SB = argb("4472C4"), SB_DARK = argb("1F3864"), SB_FILL = argb("DCE3F1"), SB_HEAD = argb("2E64B5"), GREY = argb("E7E6E6");
+// layout "stanbic": the form Stanbic Bank supplied (blue, with the bank's
+// form-delivered-by and official-use boxes). layout "standard": the same
+// salary instruction in GLA colours without those bank-specific boxes, for
+// banks that haven't supplied a form of their own.
+export async function downloadBankTemplateXlsx({ bank = {}, title = "", layout = "stanbic", periodLabel, dateText, rows, signatories = [], filename, wordsFor }) {
+  const std = layout === "standard";
+  const SB = std ? NAVY : argb("4472C4"), SB_DARK = std ? INK : argb("1F3864"), SB_FILL = std ? ZEBRA : argb("DCE3F1"), SB_HEAD = std ? NAVY : argb("2E64B5"), GREY = std ? argb("EDE6E1") : argb("E7E6E6");
   const wb = new ExcelJS.Workbook();
   const ws = wb.addWorksheet("Bank Template", {
     pageSetup: { paperSize: 9, orientation: "portrait", fitToPage: true, fitToWidth: 1, fitToHeight: 0, margins: { left: 0.4, right: 0.4, top: 0.5, bottom: 0.5, header: 0.3, footer: 0.3 } },
@@ -663,7 +668,7 @@ export async function downloadBankTemplateXlsx({ bank = {}, title = "", periodLa
 
   // Customer's signatures (approved payroll signatories, with their images).
   // Three boxes over B, C and D:E.
-  const sh = ws.addRow(["Customer's Signature/s", "Signatory 1", "Signatory 2", "Signatory 3", ""]);
+  const sh = ws.addRow([std ? "Authorised Signatories" : "Customer's Signature/s", "Signatory 1", "Signatory 2", "Signatory 3", ""]);
   merge(sh.number, 4, 5);
   style(sh.getCell(1), { font: f({ bold: true, size: 12, color: { argb: WHITE } }), fill: SB_HEAD });
   [2, 3, 4, 5].forEach((c) => style(sh.getCell(c), { font: f({ bold: true, size: 12 }), fill: GREY, align: { horizontal: "center" } }));
@@ -682,36 +687,40 @@ export async function downloadBankTemplateXlsx({ bank = {}, title = "", periodLa
   signatories.slice(0, 3).forEach((x, i) => { const img = sigImg(x); if (img) placeSig(wb, ws, img, i + 1, sigRow.number, 52, i === 2 ? 2 : 1); });
   ws.addRow([]).height = 6;
 
-  // Form delivered by.
-  const fh = ws.addRow(["Form Delivered By", "Full Name", "Signature", "Date and Time", ""]);
-  merge(fh.number, 4, 5);
-  style(fh.getCell(1), { font: f({ bold: true, size: 12, color: { argb: WHITE } }), fill: SB_HEAD });
-  [2, 3, 4, 5].forEach((c) => style(fh.getCell(c), { font: f({ bold: true, size: 12 }), fill: GREY, align: { horizontal: "center" } }));
-  fh.height = 20;
-  const fr = ws.addRow(["☐ Account Signatory\n☐ Agent", "", "", "", ""]);
-  merge(fr.number, 4, 5);
-  style(fr.getCell(1), { font: f({ size: 11 }) });
-  [2, 3, 4, 5].forEach((c) => style(fr.getCell(c), { fill: SB_FILL }));
-  fr.height = 36;
-  ws.addRow([]).height = 6;
+  let lastRow = nameRow.number;
+  if (!std) {
+    // Form delivered by.
+    const fh = ws.addRow(["Form Delivered By", "Full Name", "Signature", "Date and Time", ""]);
+    merge(fh.number, 4, 5);
+    style(fh.getCell(1), { font: f({ bold: true, size: 12, color: { argb: WHITE } }), fill: SB_HEAD });
+    [2, 3, 4, 5].forEach((c) => style(fh.getCell(c), { font: f({ bold: true, size: 12 }), fill: GREY, align: { horizontal: "center" } }));
+    fh.height = 20;
+    const fr = ws.addRow(["☐ Account Signatory\n☐ Agent", "", "", "", ""]);
+    merge(fr.number, 4, 5);
+    style(fr.getCell(1), { font: f({ size: 11 }) });
+    [2, 3, 4, 5].forEach((c) => style(fr.getCell(c), { fill: SB_FILL }));
+    fr.height = 36;
+    ws.addRow([]).height = 6;
 
-  // For official use.
-  const oh = ws.addRow(["For Official Use (bank signatures and stamps only)"]);
-  merge(oh.number, 1, N);
-  oh.getCell(1).value = { richText: [{ text: "For Official Use ", font: f({ bold: true, size: 12, color: { argb: WHITE } }) }, { text: "(bank signatures and stamps only)", font: f({ italic: true, size: 12, color: { argb: WHITE } }) }] };
-  style(oh.getCell(1), { font: f({ bold: true, size: 12, color: { argb: WHITE } }), fill: SB_HEAD });
-  oh.height = 20;
-  const ou = ws.addRow(["Signature Verification and Call-back Confirmation", "", "Authorized Signatory 1", "Authorized Signatory 2", ""]);
-  merge(ou.number, 1, 2); merge(ou.number, 4, 5);
-  [1, 3, 4, 5].forEach((c) => style(ou.getCell(c), { font: f({ bold: true, size: 11 }), align: { horizontal: "center" } }));
-  ou.getCell(2).border = box;
-  ou.height = 32;
-  const ob = ws.addRow(["", "", "", "", ""]);
-  merge(ob.number, 1, 2); merge(ob.number, 4, 5);
-  [1, 2, 3, 4, 5].forEach((c) => { ob.getCell(c).border = box; });
-  ob.height = 90;
+    // For official use.
+    const oh = ws.addRow(["For Official Use (bank signatures and stamps only)"]);
+    merge(oh.number, 1, N);
+    oh.getCell(1).value = { richText: [{ text: "For Official Use ", font: f({ bold: true, size: 12, color: { argb: WHITE } }) }, { text: "(bank signatures and stamps only)", font: f({ italic: true, size: 12, color: { argb: WHITE } }) }] };
+    style(oh.getCell(1), { font: f({ bold: true, size: 12, color: { argb: WHITE } }), fill: SB_HEAD });
+    oh.height = 20;
+    const ou = ws.addRow(["Signature Verification and Call-back Confirmation", "", "Authorized Signatory 1", "Authorized Signatory 2", ""]);
+    merge(ou.number, 1, 2); merge(ou.number, 4, 5);
+    [1, 3, 4, 5].forEach((c) => style(ou.getCell(c), { font: f({ bold: true, size: 11 }), align: { horizontal: "center" } }));
+    ou.getCell(2).border = box;
+    ou.height = 32;
+    const ob = ws.addRow(["", "", "", "", ""]);
+    merge(ob.number, 1, 2); merge(ob.number, 4, 5);
+    [1, 2, 3, 4, 5].forEach((c) => { ob.getCell(c).border = box; });
+    ob.height = 90;
+    lastRow = ob.number;
+  }
 
-  ws.pageSetup.printArea = `A1:E${ob.number}`;
+  ws.pageSetup.printArea = `A1:E${lastRow}`;
   const out = await finishWorkbook(wb);
   triggerDownload(new Blob([out], { type: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" }), filename || "GLA-Bank-Template-Report.xlsx");
 }
