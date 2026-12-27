@@ -13,6 +13,7 @@
    ------------------------------------------------------------------------- */
 import { jsPDF } from "jspdf";
 import { numberToWords } from "./numberWords.js";
+import { upperCell, upperRows } from "./reportCase.js";
 import { PDF_FONT, registerPdfFonts } from "./pdfFonts.js";
 import autoTable from "jspdf-autotable";
 import qrcode from "qrcode-generator";
@@ -330,6 +331,7 @@ function runTable(doc, { head, body, startY, guard, columnStyles }) {
 
 /* --------------------------- single-table report ------------------------- */
 export function downloadReportPdf({ filename, eyebrow = "Report", title, subtitle, head, body, orientation = "portrait", meta = [], signatories = null, qr = [] }) {
+  body = upperRows(body); // report details in upper case
   const doc = newDoc({ orientation, unit: "pt", format: "a4" });
   const guard = letterheadGuard();
   const reference = refCode();
@@ -382,11 +384,11 @@ export function downloadDocumentPdf({ filename, eyebrow = "Document", title, sub
     if (sec.type === "kv") {
       const rows = (sec.rows || []).map(([k, v]) => [k, v == null || v === "" ? "N/A" : String(v)]);
       y = runTable(doc, {
-        body: rows, startY: y, guard,
+        body: rows.map((r) => (Array.isArray(r) ? [r[0], upperCell(r[1]), ...r.slice(2)] : r)), startY: y, guard,
         columnStyles: { 0: { cellWidth: (pageW - MARGIN * 2) * 0.36, fontStyle: "bold", textColor: INK, fillColor: KVFILL } },
       });
     } else {
-      const body = (sec.body && sec.body.length) ? sec.body : [[sec.empty || "None on record", ...Array((sec.head ? sec.head.length : 1) - 1).fill("")]];
+      const body = (sec.body && sec.body.length) ? upperRows(sec.body) : [[sec.empty || "None on record", ...Array((sec.head ? sec.head.length : 1) - 1).fill("")]];
       y = runTable(doc, { head: sec.head, body, startY: y, guard, columnStyles: numericColumnStyles(sec.head || [], body) });
     }
   });

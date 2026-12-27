@@ -8,6 +8,7 @@
 import ExcelJS from "exceljs";
 import JSZip from "jszip";
 import { numberToWords } from "./numberWords.js";
+import { upperCell, upperRows } from "./reportCase.js";
 import qrcode from "qrcode-generator";
 import { COMPANY, SIGNATORIES, signatureFor, isSigImage, titleEyebrow, sigContactLines, signatoryFor } from "./reportConstants.js";
 
@@ -324,7 +325,7 @@ export async function downloadBankReportXlsx({ title = "Staff Bank Payment Sched
 
   const first = hRow.number + 1;
   rows.forEach((row, i) => {
-    const rr = ws.addRow([row.no ?? i + 1, String(row.name || "").trim(), String(row.account || "").trim(), String(row.bank || "").trim(), String(row.branch || "").trim(), Number(row.net) || 0]);
+    const rr = ws.addRow([row.no ?? i + 1, upperCell(String(row.name || "").trim()), String(row.account || "").trim(), upperCell(String(row.bank || "").trim()), upperCell(String(row.branch || "").trim()), Number(row.net) || 0]);
     const zebra = i % 2 === 1;
     rr.eachCell({ includeEmpty: true }, (cell, col) => {
       cell.font = fnt({ color: { argb: BLACK } });
@@ -386,6 +387,7 @@ export async function downloadBankReportXlsx({ title = "Staff Bank Payment Sched
  * @param {string} p.filename
  */
 export async function downloadScheduleXlsx({ title, eyebrow = "REPORT", subtitle, meta = [], columns, rows, totalsRow, signatories = true, filename }) {
+  rows = upperRows(rows); totalsRow = Array.isArray(totalsRow) ? totalsRow.map(upperCell) : totalsRow;
   const N = columns.length;
   const wb = new ExcelJS.Workbook();
   const ws = wb.addWorksheet("Report", {
@@ -490,6 +492,7 @@ const NEUTRAL_CELL = (s) => s === "" || s === "—" || s === "n/a" || s === "-";
 const MONEY_TEXT = /^[-+]?\d{1,3}(,\d{3})+(\.\d+)?$/;
 const toNumber = (s) => Number(String(s).replace(/[^\d.+-]/g, ""));
 export async function downloadReportXlsx({ filename, eyebrow = "Report", title, subtitle, meta = [], head, body, orientation = "portrait", signatories = null }) {
+  body = upperRows(body); // report details in upper case
   const N = head.length;
   const str = (v) => String(v == null ? "" : (typeof v === "object" && "content" in v ? v.content : v)).trim();
   const isTotal = (row) => row.some((v) => /^TOTAL/i.test(str(v)));
@@ -684,7 +687,7 @@ export async function downloadBankTemplateXlsx({ bank = {}, title = "", layout =
   head.height = 28;
   const first = head.number + 1;
   rows.forEach((r, ri) => {
-    const row = ws.addRow([String(r.name || "").trim(), String(r.bank || "").trim(), String(r.branch || "").trim(), r.account ? String(r.account).trim() : "", Math.round(Number(r.amount) || 0)]);
+    const row = ws.addRow([upperCell(String(r.name || "").trim()), upperCell(String(r.bank || "").trim()), upperCell(String(r.branch || "").trim()), r.account ? String(r.account).trim() : "", Math.round(Number(r.amount) || 0)]);
     style(row.getCell(1), { font: f({ color: { argb: BLACK } }) });
     style(row.getCell(2), { font: f({ color: { argb: BLACK } }) });
     style(row.getCell(3), { font: f({ color: { argb: BLACK } }) });

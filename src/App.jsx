@@ -18,6 +18,7 @@ import {
 import { downloadReportPdf, downloadDocumentPdf, downloadRequisitionVoucherPdf, downloadPurchaseOrderPdf, downloadQuotationPdf, downloadCreditNotePdf, downloadServiceCertificatePdf, downloadRentReceiptPdf, downloadTenantStatementPdf, downloadRentRollPdf } from "./reportLazy.js";
 import { COMPANY, SIGNATORIES, PAYROLL_SIGNATORIES, ALL_SIGNATORIES, setReportCompany, setReportSignatories, setReportStaffContacts, signatureFor, signatoryFor, isSigImage, samePerson, sigContactLines, quoteSignatures } from "./reportConstants.js";
 import { downloadBankReportXlsx, downloadScheduleXlsx, downloadReportXlsx, downloadBankTemplateXlsx } from "./bankXlsxLazy.js";
+import { upperCell } from "./reportCase.js";
 import { GLA_LOGOTYPE, GLA_MARK, GLA_MARK_BG } from "./header.js";
 import {
   employeesApi, leaveApi, attendanceApi, appraisalsApi,
@@ -12327,6 +12328,9 @@ function ConfirmDelete({ ctx, api, id, label, cleanup, warning }) {
 
 /* =============================== utilities ============================== */
 function downloadFile(filename, text) {
+  // CSV report details in upper case, like the PDF and Excel reports (emails
+  // and links stay as typed).
+  if (/\.csv$/i.test(filename)) text = String(text).replace(/[^,\r\n"]+/g, (t) => upperCell(t));
   const a = document.createElement("a");
   a.href = URL.createObjectURL(new Blob([text], { type: "text/csv" }));
   a.download = filename;
