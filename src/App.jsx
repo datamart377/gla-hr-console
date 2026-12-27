@@ -5597,20 +5597,26 @@ function setBankAccounts(settings) {
 }
 const bankTitle = (a) => `${String((a && a.bankName) || "Bank").trim()} Template Report`;
 const last4 = (n) => { const d = String(n || "").replace(/\s/g, ""); return d ? (d.length > 4 ? "…" + d.slice(-4) : d) : "no account number"; };
-function exportBankTemplate({ month, rows, signatories, account, chequeNo = "" }) {
+function exportBankTemplate({ month, rows, signatories, account, chequeNo = "", deliveredBy = -1 }) {
   const bank = { ...(account || BANK_ACCOUNTS.find((x) => x.isDefault) || BANK_ACCOUNTS[0]) };
   const title = bankTitle(bank);
   if (!String(bank.accountNumber || "").trim() && !window.confirm(`The debit account number for ${bank.bankName || "this bank"} isn't set yet (Settings → General → Company bank accounts).\n\nDownload the ${title} with that field blank?`)) return;
   const d = new Date();
   const dateText = `${String(d.getDate()).padStart(2, "0")}/${String(d.getMonth() + 1).padStart(2, "0")}/${d.getFullYear()}`;
   const paid = (rows || []).filter((r) => (Number(r.amount) || 0) > 0);
+  const dv = deliveredBy >= 0 && signatories ? signatories[deliveredBy] : null;
+  const deliveredAt = `${dateText} ${String(d.getHours()).padStart(2, "0")}:${String(d.getMinutes()).padStart(2, "0")}`;
   const slug = (bank.bankName || "Bank").trim().replace(/[^A-Za-z0-9]+/g, "-").replace(/^-|-$/g, "") || "Bank";
-  return downloadBankTemplateXlsx({ bank, title, layout: templateFor(bank), chequeNo, periodLabel: monthLabel(month), dateText, rows: paid, signatories, filename: `GLA-${slug}-Template-Report-${month}.xlsx` });
+  return downloadBankTemplateXlsx({ bank, title, layout: templateFor(bank), chequeNo, deliveredBy: dv, deliveredAt, periodLabel: monthLabel(month), dateText, rows: paid, signatories, filename: `GLA-${slug}-Template-Report-${month}.xlsx` });
 }
 // Bank template dropdown: pick the bank account that pays; the report is built
 // with that bank's template (Stanbic's own form, or the standard instruction).
-function BankTemplateButton({ size, build }) {
+let BANK_DELIVERER = -1; // remembered for the session: who delivers the form
+function BankTemplateButton({ size, build, signatories = [] }) {
   const [open, setOpen] = useState(false);
+  const [deliver, setDeliverState] = useState(BANK_DELIVERER);
+  const setDeliver = (i) => { BANK_DELIVERER = i; setDeliverState(i); };
+  const signers = (signatories || []).map((x, i) => ({ i, x })).filter(({ x }) => x && x.name && !x.pending && !/^_+$/.test(x.name));
   const ref = React.useRef(null);
   useEffect(() => {
     if (!open) return;
@@ -5627,7 +5633,7 @@ function BankTemplateButton({ size, build }) {
         <div role="menu" style={{ position: "absolute", right: 0, top: "calc(100% + 4px)", zIndex: 60, minWidth: 280, padding: 6, background: "var(--bg-elevated)", border: "1px solid var(--border)", borderRadius: 10, boxShadow: "0 10px 30px rgba(0,0,0,.14)" }}>
           <div style={{ padding: "4px 10px 6px", fontSize: 10.5, letterSpacing: ".05em", textTransform: "uppercase", color: "var(--muted)", fontWeight: 600 }}>Select the paying bank</div>
           {accts.map((a) => (
-            <button key={a.id} role="menuitem" onClick={() => { setOpen(false); build(a); }}
+            <button key={a.id} role="menuitem" onClick={() => { setOpen(false); build(a, deliver); }}
               style={{ display: "block", width: "100%", textAlign: "left", padding: "8px 10px", border: 0, borderRadius: 8, background: "transparent", cursor: "pointer", color: "var(--text)" }}
               onMouseEnter={(e) => { e.currentTarget.style.background = "var(--surface-2)"; }} onMouseLeave={(e) => { e.currentTarget.style.background = "transparent"; }}>
               <div style={{ fontWeight: 600, fontSize: 13 }}>{bankTitle(a)}{a.isDefault && <span style={{ marginLeft: 6, fontSize: 11, color: "var(--muted)", fontWeight: 500 }}>default</span>}</div>
@@ -5635,6 +5641,16 @@ function BankTemplateButton({ size, build }) {
               <div style={{ fontSize: 11, color: "var(--muted)" }}>Template: {templateLabel(a)}</div>
             </button>
           ))}
+          {signers.length > 0 && <>
+            <div style={{ borderTop: "1px solid var(--border)", margin: "6px 4px" }} />
+            <div style={{ padding: "4px 10px 4px", fontSize: 10.5, letterSpacing: ".05em", textTransform: "uppercase", color: "var(--muted)", fontWeight: 600 }}>Form delivered by</div>
+            {[{ i: -1, label: "Leave blank (fill in by hand)" }, ...signers.map(({ i, x }) => ({ i, label: x.name, sub: x.title }))].map((o) => (
+              <label key={o.i} style={{ display: "flex", alignItems: "center", gap: 8, padding: "5px 10px", fontSize: 12.5, color: "var(--text)", cursor: "pointer", borderRadius: 8 }}>
+                <input type="radio" name="bank-deliverer" checked={deliver === o.i} onChange={() => setDeliver(o.i)} />
+                <span>{o.label}{o.sub && <span style={{ color: "var(--muted)", fontSize: 11.5 }}> · {o.sub}</span>}</span>
+              </label>
+            ))}
+          </>}
         </div>
       )}
     </div>
@@ -5721,7 +5737,7 @@ function PayrollRunBar({ month, setMonth, months, run, cur, canProcess, onProces
       {run && <Input value={cheque} onChange={(e) => setCheque(e.target.value)} onBlur={() => onSetCheque && onSetCheque(cheque)} placeholder="Cheque No." title="Cheque number for the bank report (saved on this run)" style={{ width: 118, padding: "6px 9px", fontSize: 12.5 }} />}
       {run && <Btn onClick={bankReportPdf}><Landmark size={14} />Bank report (PDF)</Btn>}
       {run && <Btn onClick={bankReport}><Landmark size={14} />Bank report (Excel)</Btn>}
-      {run && <BankTemplateButton build={(account) => exportBankTemplate({ account, chequeNo: cheque, month: run.month, signatories: PAYROLL_SIGNATORIES, rows: rowsPaid.map((rw) => ({ name: rw.name, bank: rw.bankName, branch: rw.bankBranch, account: rw.bankAccount, amount: rw.net })) })} />}
+      {run && <BankTemplateButton signatories={PAYROLL_SIGNATORIES} build={(account, deliveredBy) => exportBankTemplate({ account, deliveredBy, chequeNo: cheque, month: run.month, signatories: PAYROLL_SIGNATORIES, rows: rowsPaid.map((rw) => ({ name: rw.name, bank: rw.bankName, branch: rw.bankBranch, account: rw.bankAccount, amount: rw.net })) })} />}
       {run && <Btn onClick={exportRunPdf}><FileText size={14} />PDF</Btn>}
       {run && <Btn onClick={exportRun}><Download size={14} />Excel</Btn>}
     </div>
@@ -5927,7 +5943,7 @@ function LedgerLive({ ctx, prevMonthLabel, month = CURRENT_MONTH }) {
           <BankSignoffButton ctx={ctx} reportKey={bankKey} reportTitle="Staff Bank Payment Schedule Report" onDownload={(rec) => bankReportPdf(rec)} />
           <Btn size="sm" onClick={() => bankReportPdf()}><Landmark size={14} />Bank report (PDF)</Btn>
           <Btn size="sm" onClick={bankReport}><Landmark size={14} />Bank report (Excel)</Btn>
-          <BankTemplateButton size="sm" build={(account) => exportBankTemplate({ account, chequeNo, month, signatories: bankSignatories(bankRec), rows: pdfEmps.map((e) => ({ name: fullName(e), bank: e.bankName, branch: e.bankBranch, account: e.bankAccount, amount: ledgerNet(e, cols) })) })} />
+          <BankTemplateButton size="sm" signatories={bankSignatories(bankRec)} build={(account, deliveredBy) => exportBankTemplate({ account, deliveredBy, chequeNo, month, signatories: bankSignatories(bankRec), rows: pdfEmps.map((e) => ({ name: fullName(e), bank: e.bankName, branch: e.bankBranch, account: e.bankAccount, amount: ledgerNet(e, cols) })) })} />
           <Btn size="sm" onClick={exportPdf}><FileText size={14} />Personal Report (PDF)</Btn>
           <Btn size="sm" onClick={exportXlsx}><Download size={14} />Personal Report (Excel)</Btn>
         </div>

@@ -568,7 +568,7 @@ export async function downloadReportXlsx({ filename, eyebrow = "Report", title, 
 // form-delivered-by and official-use boxes). layout "standard": the same
 // salary instruction in GLA colours without those bank-specific boxes, for
 // banks that haven't supplied a form of their own.
-export async function downloadBankTemplateXlsx({ bank = {}, title = "", layout = "stanbic", chequeNo = "", periodLabel, dateText, rows, signatories = [], filename, wordsFor }) {
+export async function downloadBankTemplateXlsx({ bank = {}, title = "", layout = "stanbic", chequeNo = "", deliveredBy = null, deliveredAt = "", periodLabel, dateText, rows, signatories = [], filename, wordsFor }) {
   const std = layout === "standard";
   const SB = std ? NAVY : argb("4472C4"), SB_DARK = std ? INK : argb("1F3864"), SB_FILL = std ? ZEBRA : argb("DCE3F1"), SB_HEAD = std ? NAVY : argb("2E64B5"), GREY = std ? argb("EDE6E1") : argb("E7E6E6");
   const wb = new ExcelJS.Workbook();
@@ -703,11 +703,15 @@ export async function downloadBankTemplateXlsx({ bank = {}, title = "", layout =
     style(fh.getCell(1), { font: f({ bold: true, size: 12, color: { argb: WHITE } }), fill: SB_HEAD });
     [2, 3, 4, 5].forEach((c) => style(fh.getCell(c), { font: f({ bold: true, size: 12 }), fill: GREY, align: { horizontal: "center" } }));
     fh.height = 20;
-    const fr = ws.addRow(["☐ Account Signatory\n☐ Agent", "", "", "", ""]);
+    // Delivered by one of the account signatories: ticked, with their name,
+    // signature and the date/time; otherwise left blank to fill in by hand.
+    const dv = deliveredBy && deliveredBy.name && !deliveredBy.pending ? deliveredBy : null;
+    const fr = ws.addRow([dv ? "☑ Account Signatory\n☐ Agent" : "☐ Account Signatory\n☐ Agent", dv ? [dv.name, dv.title].filter(Boolean).join("\n") : "", "", dv ? (deliveredAt || "") : "", ""]);
     merge(fr.number, 4, 5);
     style(fr.getCell(1), { font: f({ size: 11 }) });
-    [2, 3, 4, 5].forEach((c) => style(fr.getCell(c), { fill: SB_FILL }));
-    fr.height = 36;
+    [2, 3, 4, 5].forEach((c) => style(fr.getCell(c), { fill: SB_FILL, font: f({ bold: true, size: 10 }), align: { horizontal: "center" } }));
+    fr.height = dv ? 48 : 36;
+    if (dv) { const img = sigImg(dv); if (img) placeSig(wb, ws, img, 2, fr.number, 44, 1); }
     ws.addRow([]).height = 6;
 
     // For official use.
