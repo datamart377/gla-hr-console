@@ -5665,7 +5665,7 @@ function PayrollRunBar({ month, setMonth, months, run, cur, canProcess, onProces
       {run && <Input value={cheque} onChange={(e) => setCheque(e.target.value)} onBlur={() => onSetCheque && onSetCheque(cheque)} placeholder="Cheque No." title="Cheque number for the bank report (saved on this run)" style={{ width: 118, padding: "6px 9px", fontSize: 12.5 }} />}
       {run && <Btn onClick={bankReportPdf}><Landmark size={14} />Bank report (PDF)</Btn>}
       {run && <Btn onClick={bankReport}><Landmark size={14} />Bank report (Excel)</Btn>}
-      {run && <Btn onClick={() => exportBankTemplate({ month: run.month, signatories: PAYROLL_SIGNATORIES, rows: rowsPaid.map((rw) => ({ name: rw.name, bank: rw.bankName, account: rw.bankAccount, amount: rw.net })) })} title="Stanbic salary-credit template"><Landmark size={14} />Stanbic Bank Template Report</Btn>}
+      {run && <Btn onClick={() => exportBankTemplate({ month: run.month, signatories: PAYROLL_SIGNATORIES, rows: rowsPaid.map((rw) => ({ name: rw.name, bank: rw.bankName, branch: rw.bankBranch, account: rw.bankAccount, amount: rw.net })) })} title="Stanbic salary-credit template"><Landmark size={14} />Stanbic Bank Template Report</Btn>}
       {run && <Btn onClick={exportRunPdf}><FileText size={14} />PDF</Btn>}
       {run && <Btn onClick={exportRun}><Download size={14} />Excel</Btn>}
     </div>
@@ -5871,7 +5871,7 @@ function LedgerLive({ ctx, prevMonthLabel, month = CURRENT_MONTH }) {
           <BankSignoffButton ctx={ctx} reportKey={bankKey} reportTitle="Staff Bank Payment Schedule Report" onDownload={(rec) => bankReportPdf(rec)} />
           <Btn size="sm" onClick={() => bankReportPdf()}><Landmark size={14} />Bank report (PDF)</Btn>
           <Btn size="sm" onClick={bankReport}><Landmark size={14} />Bank report (Excel)</Btn>
-          <Btn size="sm" onClick={() => exportBankTemplate({ month, signatories: bankSignatories(bankRec), rows: pdfEmps.map((e) => ({ name: fullName(e), bank: e.bankName, account: e.bankAccount, amount: ledgerNet(e, cols) })) })} title="Stanbic salary-credit template"><Landmark size={14} />Stanbic Bank Template Report</Btn>
+          <Btn size="sm" onClick={() => exportBankTemplate({ month, signatories: bankSignatories(bankRec), rows: pdfEmps.map((e) => ({ name: fullName(e), bank: e.bankName, branch: e.bankBranch, account: e.bankAccount, amount: ledgerNet(e, cols) })) })} title="Stanbic salary-credit template"><Landmark size={14} />Stanbic Bank Template Report</Btn>
           <Btn size="sm" onClick={exportPdf}><FileText size={14} />Personal Report (PDF)</Btn>
           <Btn size="sm" onClick={exportXlsx}><Download size={14} />Personal Report (Excel)</Btn>
         </div>
