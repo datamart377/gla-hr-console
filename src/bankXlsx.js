@@ -714,18 +714,19 @@ export async function downloadBankTemplateXlsx({ bank = {}, title = "", layout =
   const sh = ws.addRow([std ? "Authorised Signatories" : "Customer's Signature/s", "Signatory 1", "Signatory 2", "Signatory 3", ""]);
   merge(sh.number, 4, 5);
   style(sh.getCell(1), { font: f({ bold: true, size: 12, color: { argb: WHITE } }), fill: SB_HEAD });
-  [2, 3, 4, 5].forEach((c) => style(sh.getCell(c), { font: f({ bold: true, size: 12, color: { argb: NAVY } }), fill: GREY, align: { horizontal: "center" } }));
+  [2, 3, 4, 5].forEach((c) => style(sh.getCell(c), { font: f({ bold: true, size: 12, color: { argb: WHITE } }), fill: ORANGE, align: { horizontal: "center" } }));
   sh.height = 20;
   const sigRow = ws.addRow(["", "", "", "", ""]);
   merge(sigRow.number, 4, 5);
   sigRow.height = 58;
-  style(sigRow.getCell(1), { fill: SB_HEAD });
-  [2, 3, 4, 5].forEach((c) => style(sigRow.getCell(c), { fill: SB_FILL }));
+  sigRow.getCell(1).value = "Approved signatories of the debit account";
+  style(sigRow.getCell(1), { fill: GREY, font: f({ italic: true, size: 10, color: { argb: NAVY } }), align: { horizontal: "center" } });
+  [2, 3, 4, 5].forEach((c) => style(sigRow.getCell(c), { fill: WHITE }));
   const nameRow = ws.addRow(["", ...[0, 1, 2].map((i) => (signatories[i] && signatories[i].name && !signatories[i].pending ? [signatories[i].name, signatories[i].title].filter(Boolean).join("\n") : "")), ""]);
   merge(nameRow.number, 4, 5);
   nameRow.height = 26;
-  style(nameRow.getCell(1), { fill: SB_HEAD });
-  [2, 3, 4, 5].forEach((c) => style(nameRow.getCell(c), { fill: SB_FILL, font: f({ size: 8.5, bold: true }), align: { horizontal: "center" } }));
+  style(nameRow.getCell(1), { fill: GREY });
+  [2, 3, 4, 5].forEach((c) => style(nameRow.getCell(c), { fill: SB_FILL, font: f({ size: 8.5, bold: true, color: { argb: NAVY } }), align: { horizontal: "center" } }));
   ws.mergeCells(sh.number + 1, 1, nameRow.number, 1);
   signatories.slice(0, 3).forEach((x, i) => { const img = sigImg(x); if (img) placeSig(wb, ws, img, i + 1, sigRow.number, 52, i === 2 ? 2 : 1); });
   ws.addRow([]).height = 6;
@@ -736,15 +737,15 @@ export async function downloadBankTemplateXlsx({ bank = {}, title = "", layout =
     const fh = ws.addRow(["Form Delivered By", "Full Name", "Signature", "Date and Time", ""]);
     merge(fh.number, 4, 5);
     style(fh.getCell(1), { font: f({ bold: true, size: 12, color: { argb: WHITE } }), fill: SB_HEAD });
-    [2, 3, 4, 5].forEach((c) => style(fh.getCell(c), { font: f({ bold: true, size: 12, color: { argb: NAVY } }), fill: GREY, align: { horizontal: "center" } }));
+    [2, 3, 4, 5].forEach((c) => style(fh.getCell(c), { font: f({ bold: true, size: 12, color: { argb: WHITE } }), fill: ORANGE, align: { horizontal: "center" } }));
     fh.height = 20;
     // Delivered by one of the account signatories: ticked, with their name,
     // signature and the date/time; otherwise left blank to fill in by hand.
     const dv = deliveredBy && deliveredBy.name && !deliveredBy.pending ? deliveredBy : null;
     const fr = ws.addRow([dv ? "☑ Account Signatory\n☐ Agent" : "☐ Account Signatory\n☐ Agent", dv ? [dv.name, dv.title].filter(Boolean).join("\n") : "", "", dv ? (deliveredAt || "") : "", ""]);
     merge(fr.number, 4, 5);
-    style(fr.getCell(1), { font: f({ size: 11 }) });
-    [2, 3, 4, 5].forEach((c) => style(fr.getCell(c), { fill: SB_FILL, font: f({ bold: true, size: 10 }), align: { horizontal: "center" } }));
+    style(fr.getCell(1), { fill: GREY, font: f({ size: 11, color: { argb: NAVY } }) });
+    [2, 3, 4, 5].forEach((c) => style(fr.getCell(c), { fill: WHITE, font: f({ bold: true, size: 10, color: { argb: NAVY } }), align: { horizontal: "center" } }));
     fr.height = dv ? 48 : 36;
     if (dv) { const img = sigImg(dv); if (img) placeSig(wb, ws, img, 2, fr.number, 44, 1); }
     ws.addRow([]).height = 6;
@@ -757,8 +758,7 @@ export async function downloadBankTemplateXlsx({ bank = {}, title = "", layout =
     oh.height = 20;
     const ou = ws.addRow(["Signature Verification and Call-back Confirmation", "", "Authorized Signatory 1", "Authorized Signatory 2", ""]);
     merge(ou.number, 1, 2); merge(ou.number, 4, 5);
-    [1, 3, 4, 5].forEach((c) => style(ou.getCell(c), { font: f({ bold: true, size: 11 }), align: { horizontal: "center" } }));
-    ou.getCell(2).border = box;
+    [1, 2, 3, 4, 5].forEach((c) => style(ou.getCell(c), { fill: GREY, font: f({ bold: true, size: 11, color: { argb: NAVY } }), align: { horizontal: "center" } }));
     ou.height = 32;
     const ob = ws.addRow(["", "", "", "", ""]);
     merge(ob.number, 1, 2); merge(ob.number, 4, 5);
