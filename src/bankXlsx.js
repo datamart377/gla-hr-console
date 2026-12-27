@@ -559,12 +559,12 @@ export async function downloadReportXlsx({ filename, eyebrow = "Report", title, 
 }
 
 /* -------------------------------------------------------------------------
-   Stanbic Bank Template Report — the salary-credit instruction in the layout Stanbic
+   Bank Template Report — the salary-credit instruction in the layout Stanbic
    Bank supplied (letter to the branch manager, Debit Customer Details, Salary
    Schedule, customer signatories, form-delivered-by and bank official-use
    boxes). Four columns: Beneficiary Name · Bank Name · Account Number · Amount.
    ------------------------------------------------------------------------- */
-export async function downloadBankTemplateXlsx({ bank = {}, periodLabel, dateText, rows, signatories = [], filename, wordsFor }) {
+export async function downloadBankTemplateXlsx({ bank = {}, title = "", periodLabel, dateText, rows, signatories = [], filename, wordsFor }) {
   const SB = argb("4472C4"), SB_DARK = argb("1F3864"), SB_FILL = argb("DCE3F1"), SB_HEAD = argb("2E64B5"), GREY = argb("E7E6E6");
   const wb = new ExcelJS.Workbook();
   const ws = wb.addWorksheet("Bank Template", {
@@ -589,7 +589,7 @@ export async function downloadBankTemplateXlsx({ bank = {}, periodLabel, dateTex
   // GLA letterhead + verification QR, then the letter heading.
   const ref = refCode();
   const tot0 = rows.reduce((t, r) => t + (Math.round(Number(r.amount) || 0)), 0);
-  drawLetterheadXlsx(wb, ws, N, qrTextFor("Stanbic Bank Template Report", [
+  drawLetterheadXlsx(wb, ws, N, qrTextFor(title || `${bank.bankName || "Bank"} Template Report`, [
     `Salary period: ${periodLabel}`,
     `Debit A/C: ${bank.accountNumber || "not set"}${bank.bankName ? " (" + bank.bankName + ")" : ""}`,
     `Beneficiaries: ${rows.length}`,
@@ -713,5 +713,5 @@ export async function downloadBankTemplateXlsx({ bank = {}, periodLabel, dateTex
 
   ws.pageSetup.printArea = `A1:E${ob.number}`;
   const out = await finishWorkbook(wb);
-  triggerDownload(new Blob([out], { type: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" }), filename || "GLA-Stanbic-Bank-Template-Report.xlsx");
+  triggerDownload(new Blob([out], { type: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" }), filename || "GLA-Bank-Template-Report.xlsx");
 }

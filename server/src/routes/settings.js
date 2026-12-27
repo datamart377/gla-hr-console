@@ -59,10 +59,11 @@ router.put("/", async (req, res, next) => {
       patch.roles = patch.roles.filter((r) => r && r.id !== "admin");
       if (adminRole) patch.roles.unshift(adminRole);
     }
-    let prevBankTemplate = null;
-    if (patch.bankTemplate) {
-      const cur = await query(`SELECT value->'bankTemplate' AS t FROM settings WHERE key = $1`, [KEY]);
-      prevBankTemplate = cur.rows[0] ? cur.rows[0].t : null;
+    // Previous salary debit accounts, to alert when they change.
+    let prevBank = null;
+    if (patch.bankTemplate || patch.bankAccounts) {
+      const cur = await query(`SELECT value->'bankTemplate' AS t, value->'bankAccounts' AS a FROM settings WHERE key = $1`, [KEY]);
+      prevBank = cur.rows[0] || {};
     }
     const { rows } = await query(
       `INSERT INTO settings (key, value) VALUES ($1, $2::jsonb)
@@ -77,8 +78,10 @@ router.put("/", async (req, res, next) => {
     if (patch.roles) audit(req, "permissions_changed", "high", `${req.user.email} changed role permissions`, { keys }).catch(() => {});
     if (patch.signatories) audit(req, "signatories_changed", "high", `${req.user.email} changed the approved signatories / signatures`, { keys }).catch(() => {});
     // The salary debit account printed on the bank template: alert if it changes.
-    if (patch.bankTemplate && JSON.stringify(patch.bankTemplate) !== JSON.stringify(prevBankTemplate)) audit(req, "bank_template_changed", "high", `${req.user.email} changed the salary debit account / bank template details`, { keys: ["bankTemplate"] }).catch(() => {});
-    const other = keys.filter((k) => !["roles", "signatories", "bankTemplate"].includes(k));
+    const changedBank = (patch.bankTemplate && JSON.stringify(patch.bankTemplate) !== JSON.stringify(prevBank && prevBank.t))
+      || (patch.bankAccounts && JSON.stringify(patch.bankAccounts) !== JSON.stringify(prevBank && prevBank.a));
+    if (changedBank) audit(req, "bank_template_changed", "high", `${req.user.email} changed the company bank accounts used for salary payments`, { keys: keys.filter((k) => k === "bankTemplate" || k === "bankAccounts") }).catch(() => {});
+    const other = keys.filter((k) => !["roles", "signatories", "bankTemplate", "bankAccounts"].includes(k));
     if (other.length) audit(req, "settings_changed", "info", `${req.user.email} changed settings: ${other.join(", ")}`, { keys: other }).catch(() => {});
     res.json(rows[0].value);
   } catch (e) { next(e); }
