@@ -5597,7 +5597,7 @@ function setBankAccounts(settings) {
 }
 const bankTitle = (a) => `${String((a && a.bankName) || "Bank").trim()} Template Report`;
 const last4 = (n) => { const d = String(n || "").replace(/\s/g, ""); return d ? (d.length > 4 ? "…" + d.slice(-4) : d) : "no account number"; };
-function exportBankTemplate({ month, rows, signatories, account }) {
+function exportBankTemplate({ month, rows, signatories, account, chequeNo = "" }) {
   const bank = { ...(account || BANK_ACCOUNTS.find((x) => x.isDefault) || BANK_ACCOUNTS[0]) };
   const title = bankTitle(bank);
   if (!String(bank.accountNumber || "").trim() && !window.confirm(`The debit account number for ${bank.bankName || "this bank"} isn't set yet (Settings → General → Company bank accounts).\n\nDownload the ${title} with that field blank?`)) return;
@@ -5605,7 +5605,7 @@ function exportBankTemplate({ month, rows, signatories, account }) {
   const dateText = `${String(d.getDate()).padStart(2, "0")}/${String(d.getMonth() + 1).padStart(2, "0")}/${d.getFullYear()}`;
   const paid = (rows || []).filter((r) => (Number(r.amount) || 0) > 0);
   const slug = (bank.bankName || "Bank").trim().replace(/[^A-Za-z0-9]+/g, "-").replace(/^-|-$/g, "") || "Bank";
-  return downloadBankTemplateXlsx({ bank, title, layout: templateFor(bank), periodLabel: monthLabel(month), dateText, rows: paid, signatories, filename: `GLA-${slug}-Template-Report-${month}.xlsx` });
+  return downloadBankTemplateXlsx({ bank, title, layout: templateFor(bank), chequeNo, periodLabel: monthLabel(month), dateText, rows: paid, signatories, filename: `GLA-${slug}-Template-Report-${month}.xlsx` });
 }
 // Bank template dropdown: pick the bank account that pays; the report is built
 // with that bank's template (Stanbic's own form, or the standard instruction).
@@ -5721,7 +5721,7 @@ function PayrollRunBar({ month, setMonth, months, run, cur, canProcess, onProces
       {run && <Input value={cheque} onChange={(e) => setCheque(e.target.value)} onBlur={() => onSetCheque && onSetCheque(cheque)} placeholder="Cheque No." title="Cheque number for the bank report (saved on this run)" style={{ width: 118, padding: "6px 9px", fontSize: 12.5 }} />}
       {run && <Btn onClick={bankReportPdf}><Landmark size={14} />Bank report (PDF)</Btn>}
       {run && <Btn onClick={bankReport}><Landmark size={14} />Bank report (Excel)</Btn>}
-      {run && <BankTemplateButton build={(account) => exportBankTemplate({ account, month: run.month, signatories: PAYROLL_SIGNATORIES, rows: rowsPaid.map((rw) => ({ name: rw.name, bank: rw.bankName, branch: rw.bankBranch, account: rw.bankAccount, amount: rw.net })) })} />}
+      {run && <BankTemplateButton build={(account) => exportBankTemplate({ account, chequeNo: cheque, month: run.month, signatories: PAYROLL_SIGNATORIES, rows: rowsPaid.map((rw) => ({ name: rw.name, bank: rw.bankName, branch: rw.bankBranch, account: rw.bankAccount, amount: rw.net })) })} />}
       {run && <Btn onClick={exportRunPdf}><FileText size={14} />PDF</Btn>}
       {run && <Btn onClick={exportRun}><Download size={14} />Excel</Btn>}
     </div>
@@ -5927,7 +5927,7 @@ function LedgerLive({ ctx, prevMonthLabel, month = CURRENT_MONTH }) {
           <BankSignoffButton ctx={ctx} reportKey={bankKey} reportTitle="Staff Bank Payment Schedule Report" onDownload={(rec) => bankReportPdf(rec)} />
           <Btn size="sm" onClick={() => bankReportPdf()}><Landmark size={14} />Bank report (PDF)</Btn>
           <Btn size="sm" onClick={bankReport}><Landmark size={14} />Bank report (Excel)</Btn>
-          <BankTemplateButton size="sm" build={(account) => exportBankTemplate({ account, month, signatories: bankSignatories(bankRec), rows: pdfEmps.map((e) => ({ name: fullName(e), bank: e.bankName, branch: e.bankBranch, account: e.bankAccount, amount: ledgerNet(e, cols) })) })} />
+          <BankTemplateButton size="sm" build={(account) => exportBankTemplate({ account, chequeNo, month, signatories: bankSignatories(bankRec), rows: pdfEmps.map((e) => ({ name: fullName(e), bank: e.bankName, branch: e.bankBranch, account: e.bankAccount, amount: ledgerNet(e, cols) })) })} />
           <Btn size="sm" onClick={exportPdf}><FileText size={14} />Personal Report (PDF)</Btn>
           <Btn size="sm" onClick={exportXlsx}><Download size={14} />Personal Report (Excel)</Btn>
         </div>

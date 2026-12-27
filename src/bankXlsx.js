@@ -568,7 +568,7 @@ export async function downloadReportXlsx({ filename, eyebrow = "Report", title, 
 // form-delivered-by and official-use boxes). layout "standard": the same
 // salary instruction in GLA colours without those bank-specific boxes, for
 // banks that haven't supplied a form of their own.
-export async function downloadBankTemplateXlsx({ bank = {}, title = "", layout = "stanbic", periodLabel, dateText, rows, signatories = [], filename, wordsFor }) {
+export async function downloadBankTemplateXlsx({ bank = {}, title = "", layout = "stanbic", chequeNo = "", periodLabel, dateText, rows, signatories = [], filename, wordsFor }) {
   const std = layout === "standard";
   const SB = std ? NAVY : argb("4472C4"), SB_DARK = std ? INK : argb("1F3864"), SB_FILL = std ? ZEBRA : argb("DCE3F1"), SB_HEAD = std ? NAVY : argb("2E64B5"), GREY = std ? argb("EDE6E1") : argb("E7E6E6");
   const wb = new ExcelJS.Workbook();
@@ -597,6 +597,7 @@ export async function downloadBankTemplateXlsx({ bank = {}, title = "", layout =
   drawLetterheadXlsx(wb, ws, N, qrTextFor(title || `${bank.bankName || "Bank"} Template Report`, [
     `Salary period: ${periodLabel}`,
     `Debit A/C: ${bank.accountNumber || "not set"}${bank.bankName ? " (" + bank.bankName + ")" : ""}`,
+    ...(String(chequeNo || "").trim() ? [`Cheque No: ${String(chequeNo).trim()}`] : []),
     `Beneficiaries: ${rows.length}`,
     `Total: ${bank.currency || "UGX"} ${tot0.toLocaleString("en-US")}`,
   ], ref));
@@ -636,6 +637,13 @@ export async function downloadBankTemplateXlsx({ bank = {}, title = "", layout =
   merge(wordsRow.number, 2, N); style(wordsRow.getCell(1)); style(wordsRow.getCell(2), { fill: SB_FILL, font: f({ bold: true }) });
   [3, 4, 5].forEach((c) => { wordsRow.getCell(c).border = box; });
   wordsRow.height = 30;
+  // Cheque number, when one has been captured on Payroll.
+  if (String(chequeNo || "").trim()) {
+    const cq = ws.addRow(["Cheque Number:", String(chequeNo).trim()]);
+    merge(cq.number, 2, N); style(cq.getCell(1)); style(cq.getCell(2), { fill: SB_FILL, font: f({ bold: true }) }); asTextId(cq.getCell(2));
+    [3, 4, 5].forEach((c) => { cq.getCell(c).border = box; });
+    cq.height = 17;
+  }
   ws.addRow([]).height = 6;
 
   // Salary Schedule.
