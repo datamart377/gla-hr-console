@@ -270,66 +270,95 @@ export async function downloadBankReportXlsx({ title = "Staff Bank Payment Sched
   sr.getCell(5).alignment = { horizontal: "right", vertical: "middle" };
   ws.addRow([]);
 
-  // Meta block — cheque, total, and (for sign-off reports) the approval status, like the PDF.
-  const metaLines = [
-    ...(chequeNo ? [`Cheque No: ${chequeNo}`] : []),
-    `Total net payable: UGX ${total.toLocaleString("en-US")}`,
-  ];
+  // GLA theme: brown section bands, a boxed Payment Details panel, clay table
+  // header, warm zebra rows and borders, and a brown total bar.
+  const WARM = argb("C9B3A6"), LABEL = argb("EFE6E0");
+  const we = { style: "thin", color: { argb: WARM } };
+  const wbox = { top: we, left: we, right: we, bottom: we };
+  const band = (text) => {
+    const r = ws.addRow([text]); merge(r.number, 1, NCOLS);
+    for (let c = 1; c <= NCOLS; c++) { const cell = r.getCell(c); cell.fill = solid(NAVY); cell.border = wbox; }
+    r.getCell(1).font = fnt({ bold: true, size: 11, color: { argb: WHITE } });
+    r.getCell(1).alignment = { horizontal: "left", vertical: "middle", indent: 1 };
+    r.height = 20; return r;
+  };
+  const kv = (label, value, { numFmt, bold, height, wrap } = {}) => {
+    const r = ws.addRow([label, "", value]);
+    merge(r.number, 1, 2); merge(r.number, 3, NCOLS);
+    for (let c = 1; c <= NCOLS; c++) r.getCell(c).border = wbox;
+    [1, 2].forEach((c) => { r.getCell(c).fill = solid(LABEL); });
+    r.getCell(1).font = fnt({ bold: true, color: { argb: NAVY } });
+    r.getCell(1).alignment = { horizontal: "left", vertical: "middle", indent: 1 };
+    const v = r.getCell(3);
+    v.font = fnt({ bold: !!bold, size: bold ? 11 : 10, color: { argb: INK } });
+    v.alignment = { horizontal: "left", vertical: "middle", indent: 1, wrapText: !!wrap };
+    if (numFmt) v.numFmt = numFmt;
+    asTextId(v);
+    r.height = height || 18; return r;
+  };
+
+  band("Payment Details");
+  if (subtitle) kv("Description", subtitle);
+  if (chequeNo) kv("Cheque No.", String(chequeNo));
+  kv("Beneficiaries", `${rows.length} ${nameHeader === "Name" ? (rows.length === 1 ? "staff member" : "staff") : nameHeader.toLowerCase() + (rows.length === 1 ? "" : "s")}`);
+  const totalRow = kv("Total net payable (UGX)", total, { numFmt: "#,##0", bold: true });
+  kv("Amount in words", `${numberToWords(total)} Uganda Shillings only`, { wrap: true, height: 30 });
   // Sign-off status only for reports in the Bank sign-off workflow, like the PDF.
   if (Array.isArray(signatories) && signatories.some((x) => x && ("signed" in x || x.pending || x.signedText))) {
     const isSigned = (x) => !!(x && (x.signed || x.signedText));
-    const a = isSigned(signatories[0]), b = isSigned(signatories[1]);
-    const status = a && b ? "AUTHORIZED FOR THE BANK" : a ? "CERTIFIED — awaiting Managing Director authorization" : "DRAFT — awaiting signatures";
-    metaLines.push(`Status: ${status}`);
+    const a1 = isSigned(signatories[0]), b1 = isSigned(signatories[1]);
+    kv("Status", a1 && b1 ? "AUTHORIZED FOR THE BANK" : a1 ? "CERTIFIED — awaiting Managing Director authorization" : "DRAFT — awaiting signatures", { bold: true });
   }
-  metaLines.forEach((m) => bandRow(m, { font: fnt({ size: 10, bold: true, color: { argb: INK } }) }));
-  ws.addRow([]);
+  ws.addRow([]).height = 10;
 
-  // Table header
+  band("Payment Schedule");
   const head = ["#", nameHeader, "Account Number", "Bank", "Branch", "Net Pay (UGX)"];
   const hRow = ws.addRow(head);
   hRow.eachCell((cell, col) => {
     cell.font = fnt({ bold: true, color: { argb: WHITE } });
-    cell.fill = solid(NAVY);
-    cell.alignment = { horizontal: col === 1 ? "center" : col === 6 ? "right" : "left", vertical: "middle" };
-    cell.border = boxBorder();
+    cell.fill = solid(ORANGE);
+    cell.alignment = { horizontal: col === 1 || col === 3 ? "center" : col === 6 ? "right" : "left", vertical: "middle", wrapText: true };
+    cell.border = wbox;
   });
-  hRow.height = 20;
+  hRow.height = 22;
 
-  // Data rows
+  const first = hRow.number + 1;
   rows.forEach((row, i) => {
-    const rr = ws.addRow([row.no ?? i + 1, row.name || "", row.account || "", row.bank || "", row.branch || "", Number(row.net) || 0]);
+    const rr = ws.addRow([row.no ?? i + 1, String(row.name || "").trim(), String(row.account || "").trim(), String(row.bank || "").trim(), String(row.branch || "").trim(), Number(row.net) || 0]);
     const zebra = i % 2 === 1;
-    rr.eachCell((cell, col) => {
+    rr.eachCell({ includeEmpty: true }, (cell, col) => {
       cell.font = fnt({ color: { argb: BLACK } });
-      // Account numbers align right, as in the PDF.
-      cell.alignment = { horizontal: col === 1 ? "center" : col === 6 || col === 3 ? "right" : "left" };
-      cell.border = boxBorder();
+      cell.alignment = { horizontal: col === 1 || col === 3 ? "center" : col === 6 ? "right" : "left", vertical: "middle" };
+      cell.border = wbox;
       if (zebra) cell.fill = solid(ZEBRA);
       if (col === 6) cell.numFmt = "#,##0";
-      if (col === 3) { cell.value = String(row.account || ""); cell.numFmt = "@"; }
+      if (col === 3) cell.numFmt = "@";
     });
     rr.height = 18;
   });
+  const last = first + rows.length - 1;
 
-  // Total row
   const tRow = ws.addRow(["", "TOTAL NET PAYABLE", "", "", "", total]);
-  merge(tRow.number, 2, 5);
+  merge(tRow.number, 1, 5);
+  tRow.getCell(1).value = "TOTAL NET PAYABLE";
   for (let c = 1; c <= NCOLS; c++) {
     const cell = tRow.getCell(c);
     cell.font = fnt({ bold: true, size: 10.5, color: { argb: WHITE } });
-    cell.fill = solid(INK);
-    cell.alignment = { horizontal: c >= 6 ? "right" : c === 2 ? "left" : "center", vertical: "middle" };
-    cell.border = boxBorder();
-    if (c === 6) cell.numFmt = "#,##0";
+    cell.fill = solid(NAVY);
+    cell.alignment = { horizontal: "right", vertical: "middle", indent: c === 1 ? 1 : 0 };
+    cell.border = wbox;
   }
-  tRow.height = 20;
+  tRow.getCell(6).numFmt = "#,##0";
+  // Live totals: a corrected amount updates the total bar and the details panel.
+  if (rows.length) {
+    tRow.getCell(6).value = { formula: `SUM(F${first}:F${last})`, result: total };
+    totalRow.getCell(3).value = { formula: `F${tRow.number}`, result: total };
+  }
+  tRow.height = 22;
 
-  // Approved-signatory block — directly after the table on the same page, like the PDF
-  // (no forced page break or repeated letterhead, which stacked a second logo on screen).
-  ws.addRow([]);
-  ws.addRow([]);
-  bandRow("Approved Signatory", { font: fnt({ size: 11, bold: true, color: { argb: INK } }) });
+  // Approved signatories — directly after the table on the same page, like the PDF.
+  ws.addRow([]).height = 14;
+  band("Approved Signatories");
   ws.addRow([]);
 
   drawSignatoryBlock(wb, ws, signatories, NCOLS);
