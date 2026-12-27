@@ -5567,7 +5567,7 @@ function PayrollTracker({ runs, month, setMonth }) {
   );
 }
 
-/* Bank Template Report — the salary-credit instruction in the layout Stanbic
+/* Stanbic Bank Template Report — the salary-credit instruction in the layout Stanbic
    Bank supplied. The company's debit account (bank, branch, account name and
    number, charges) is set in Settings → General → Bank template. */
 const BANK_TEMPLATE_DEFAULTS = { addressee: "The Manager", bankName: "Stanbic Bank", branch: "Garden City Branch", accountName: "", accountNumber: "", chargesBorneBy: "", currency: "UGX" };
@@ -5578,11 +5578,11 @@ function setBankTemplateSettings(t, company) {
 }
 function exportBankTemplate({ month, rows, signatories }) {
   const bank = { ...BANK_TEMPLATE };
-  if (!String(bank.accountNumber || "").trim() && !window.confirm("The company's debit account number isn't set yet (Settings → General → Bank template).\n\nDownload the bank template with that field blank?")) return;
+  if (!String(bank.accountNumber || "").trim() && !window.confirm("The company's debit account number isn't set yet (Settings → General → Stanbic Bank template).\n\nDownload the Stanbic Bank Template Report with that field blank?")) return;
   const d = new Date();
   const dateText = `${String(d.getDate()).padStart(2, "0")}/${String(d.getMonth() + 1).padStart(2, "0")}/${d.getFullYear()}`;
   const paid = (rows || []).filter((r) => (Number(r.amount) || 0) > 0);
-  return downloadBankTemplateXlsx({ bank, periodLabel: monthLabel(month), dateText, rows: paid, signatories, filename: `GLA-Bank-Template-Report-${month}.xlsx` });
+  return downloadBankTemplateXlsx({ bank, periodLabel: monthLabel(month), dateText, rows: paid, signatories, filename: `GLA-Stanbic-Bank-Template-Report-${month}.xlsx` });
 }
 
 function PayrollRunBar({ month, setMonth, months, run, cur, canProcess, onProcess, onMarkPaid, onSetCheque, processBlocked, payBlocked }) {
@@ -5665,7 +5665,7 @@ function PayrollRunBar({ month, setMonth, months, run, cur, canProcess, onProces
       {run && <Input value={cheque} onChange={(e) => setCheque(e.target.value)} onBlur={() => onSetCheque && onSetCheque(cheque)} placeholder="Cheque No." title="Cheque number for the bank report (saved on this run)" style={{ width: 118, padding: "6px 9px", fontSize: 12.5 }} />}
       {run && <Btn onClick={bankReportPdf}><Landmark size={14} />Bank report (PDF)</Btn>}
       {run && <Btn onClick={bankReport}><Landmark size={14} />Bank report (Excel)</Btn>}
-      {run && <Btn onClick={() => exportBankTemplate({ month: run.month, signatories: PAYROLL_SIGNATORIES, rows: rowsPaid.map((rw) => ({ name: rw.name, bank: rw.bankName, account: rw.bankAccount, amount: rw.net })) })} title="Stanbic salary-credit template"><Landmark size={14} />Bank template report</Btn>}
+      {run && <Btn onClick={() => exportBankTemplate({ month: run.month, signatories: PAYROLL_SIGNATORIES, rows: rowsPaid.map((rw) => ({ name: rw.name, bank: rw.bankName, account: rw.bankAccount, amount: rw.net })) })} title="Stanbic salary-credit template"><Landmark size={14} />Stanbic Bank Template Report</Btn>}
       {run && <Btn onClick={exportRunPdf}><FileText size={14} />PDF</Btn>}
       {run && <Btn onClick={exportRun}><Download size={14} />Excel</Btn>}
     </div>
@@ -5871,7 +5871,7 @@ function LedgerLive({ ctx, prevMonthLabel, month = CURRENT_MONTH }) {
           <BankSignoffButton ctx={ctx} reportKey={bankKey} reportTitle="Staff Bank Payment Schedule Report" onDownload={(rec) => bankReportPdf(rec)} />
           <Btn size="sm" onClick={() => bankReportPdf()}><Landmark size={14} />Bank report (PDF)</Btn>
           <Btn size="sm" onClick={bankReport}><Landmark size={14} />Bank report (Excel)</Btn>
-          <Btn size="sm" onClick={() => exportBankTemplate({ month, signatories: bankSignatories(bankRec), rows: pdfEmps.map((e) => ({ name: fullName(e), bank: e.bankName, account: e.bankAccount, amount: ledgerNet(e, cols) })) })} title="Stanbic salary-credit template"><Landmark size={14} />Bank template report</Btn>
+          <Btn size="sm" onClick={() => exportBankTemplate({ month, signatories: bankSignatories(bankRec), rows: pdfEmps.map((e) => ({ name: fullName(e), bank: e.bankName, account: e.bankAccount, amount: ledgerNet(e, cols) })) })} title="Stanbic salary-credit template"><Landmark size={14} />Stanbic Bank Template Report</Btn>
           <Btn size="sm" onClick={exportPdf}><FileText size={14} />Personal Report (PDF)</Btn>
           <Btn size="sm" onClick={exportXlsx}><Download size={14} />Personal Report (Excel)</Btn>
         </div>
@@ -11868,7 +11868,7 @@ function SettingsGeneral({ ctx, readOnly }) {
         </Card>
       </div>
       <Card style={{ marginTop: 16 }}>
-        <CardHead title="Bank template (salary credit)" sub="Printed on Payroll → Bank template report — the salary instruction in the layout Stanbic Bank supplied" />
+        <CardHead title="Stanbic Bank template (salary credit)" sub="Printed on Payroll → Stanbic Bank Template Report — the salary instruction in the layout Stanbic Bank supplied" />
         <div style={{ padding: 20, display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(200px, 1fr))", gap: 12 }}>
           <Field label="Addressed to"><Input value={bt.addressee} onChange={setB("addressee")} disabled={readOnly} placeholder="The Manager" /></Field>
           <Field label="Bank"><Input value={bt.bankName} onChange={setB("bankName")} disabled={readOnly} placeholder="Stanbic Bank" /></Field>

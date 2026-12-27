@@ -559,7 +559,7 @@ export async function downloadReportXlsx({ filename, eyebrow = "Report", title, 
 }
 
 /* -------------------------------------------------------------------------
-   Bank Template Report — the salary-credit instruction in the layout Stanbic
+   Stanbic Bank Template Report — the salary-credit instruction in the layout Stanbic
    Bank supplied (letter to the branch manager, Debit Customer Details, Salary
    Schedule, customer signatories, form-delivered-by and bank official-use
    boxes). Four columns: Beneficiary Name · Bank Name · Account Number · Amount.
@@ -588,7 +588,7 @@ export async function downloadBankTemplateXlsx({ bank = {}, periodLabel, dateTex
   // GLA letterhead + verification QR, then the letter heading.
   const ref = refCode();
   const tot0 = rows.reduce((t, r) => t + (Math.round(Number(r.amount) || 0)), 0);
-  drawLetterheadXlsx(wb, ws, 4, qrTextFor("Bank Template Report", [
+  drawLetterheadXlsx(wb, ws, 4, qrTextFor("Stanbic Bank Template Report", [
     `Salary period: ${periodLabel}`,
     `Debit A/C: ${bank.accountNumber || "not set"}${bank.bankName ? " (" + bank.bankName + ")" : ""}`,
     `Beneficiaries: ${rows.length}`,
@@ -703,5 +703,5 @@ export async function downloadBankTemplateXlsx({ bank = {}, periodLabel, dateTex
 
   ws.pageSetup.printArea = `A1:D${ob.number}`;
   const out = await finishWorkbook(wb);
-  triggerDownload(new Blob([out], { type: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" }), filename || "GLA-Bank-Template-Report.xlsx");
+  triggerDownload(new Blob([out], { type: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" }), filename || "GLA-Stanbic-Bank-Template-Report.xlsx");
 }
