@@ -5597,7 +5597,8 @@ function setBankAccounts(settings) {
 }
 const bankTitle = (a) => `${String((a && a.bankName) || "Bank").trim()} Template Report`;
 const last4 = (n) => { const d = String(n || "").replace(/\s/g, ""); return d ? (d.length > 4 ? "…" + d.slice(-4) : d) : "no account number"; };
-function exportBankTemplate({ month, rows, signatories, account, chequeNo = "", deliveredBy = -1 }) {
+// Salary by default; supplier / operating-cost schedules pass their own wording.
+function exportBankTemplate({ month, rows, signatories, account, chequeNo = "", deliveredBy = -1, intro = "", scheduleTitle = "", qrPeriod = "", fileTag = "" }) {
   const bank = { ...(account || BANK_ACCOUNTS.find((x) => x.isDefault) || BANK_ACCOUNTS[0]) };
   const title = bankTitle(bank);
   if (!String(bank.accountNumber || "").trim() && !window.confirm(`The debit account number for ${bank.bankName || "this bank"} isn't set yet (Settings → General → Company bank accounts).\n\nDownload the ${title} with that field blank?`)) return;
@@ -5607,8 +5608,20 @@ function exportBankTemplate({ month, rows, signatories, account, chequeNo = "", 
   const dv = deliveredBy >= 0 && signatories ? signatories[deliveredBy] : null;
   const deliveredAt = `${dateText} ${String(d.getHours()).padStart(2, "0")}:${String(d.getMinutes()).padStart(2, "0")}`;
   const slug = (bank.bankName || "Bank").trim().replace(/[^A-Za-z0-9]+/g, "-").replace(/^-|-$/g, "") || "Bank";
-  return downloadBankTemplateXlsx({ bank, title, layout: templateFor(bank), chequeNo, deliveredBy: dv, deliveredAt, periodLabel: monthLabel(month), dateText, rows: paid, signatories, filename: `GLA-${slug}-Template-Report-${month}.xlsx` });
+  return downloadBankTemplateXlsx({ bank, title, layout: templateFor(bank), chequeNo, deliveredBy: dv, deliveredAt, intro, scheduleTitle, qrPeriod, periodLabel: monthLabel(month), dateText, rows: paid, signatories, filename: `GLA-${slug}-Template-Report-${fileTag || month}.xlsx` });
 }
+// Bank Template Report for a supplier / operating-cost payment schedule.
+const scheduleBankTemplate = (K, { date, rows, chequeNo, signatories }) => (account, deliveredBy) => exportBankTemplate({
+  account, deliveredBy, chequeNo, signatories, month: String(date || "").slice(0, 7) || CURRENT_MONTH,
+  intro: K.tax
+    ? `Please credit our suppliers' accounts for the payment schedule dated ${fmtDate(date)} according to the instructions below.`
+    : `Please credit the following accounts for our operating costs payment schedule dated ${fmtDate(date)} according to the instructions below.`,
+  scheduleTitle: K.tax ? "Supplier Payment Schedule" : "Operating Costs Payment Schedule",
+  qrPeriod: `${K.tax ? "Supplier" : "Operating costs"} schedule: ${fmtDate(date)}`,
+  fileTag: `${K.file}-${date}`,
+  rows: (rows || []).map((r) => ({ name: r.name, bank: r.bankName, branch: r.bankBranch, account: r.bankAccount, amount: r.net })),
+});
+
 // Bank template dropdown: pick the bank account that pays; the report is built
 // with that bank's template (Stanbic's own form, or the standard instruction).
 let BANK_DELIVERER = -1; // remembered for the session: who delivers the form
@@ -6280,6 +6293,7 @@ function SupplierSnapshot({ run, ctx, kind }) {
           <BankSignoffButton ctx={ctx} reportKey={bankKey} reportTitle={K.bankTitle} onDownload={(rec) => bankReportPdf(rec)} />
           <Btn size="sm" onClick={() => bankReportPdf()}><Landmark size={14} />Bank report (PDF)</Btn>
           <Btn size="sm" onClick={bankReportExcel}><Landmark size={14} />Bank report (Excel)</Btn>
+          <BankTemplateButton size="sm" signatories={bankSignatories(bankRec)} build={scheduleBankTemplate(K, { date: run.scheduleDate, rows, chequeNo: cheque, signatories: bankSignatories(bankRec) })} />
           <Btn size="sm" onClick={exportPdf}><FileText size={14} />PDF</Btn>
           <Btn size="sm" onClick={exportCsv}><Download size={14} />Excel/CSV</Btn>
         </div>} />
@@ -6749,6 +6763,7 @@ function SupplierDraft({ ctx, date, setDate, kind }) {
           <BankSignoffButton ctx={ctx} reportKey={bankKey} reportTitle={K.bankTitle} onDownload={(rec) => bankReportPdf(rec)} />
           <Btn size="sm" onClick={() => bankReportPdf()}><Landmark size={14} />Bank report (PDF)</Btn>
           <Btn size="sm" onClick={bankReportExcel}><Landmark size={14} />Bank report (Excel)</Btn>
+          <BankTemplateButton size="sm" signatories={bankSignatories(bankRec)} build={scheduleBankTemplate(K, { date, rows: payable, chequeNo, signatories: bankSignatories(bankRec) })} />
           <Btn size="sm" onClick={exportPdf}><FileText size={14} />Schedule Report (PDF)</Btn>
           <Btn size="sm" onClick={exportCsv}><Download size={14} />Schedule Report (Excel/CSV)</Btn>
         </div>

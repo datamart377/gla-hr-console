@@ -597,7 +597,7 @@ export async function downloadReportXlsx({ filename, eyebrow = "Report", title, 
 // form-delivered-by and official-use boxes). layout "standard": the same
 // salary instruction in GLA colours without those bank-specific boxes, for
 // banks that haven't supplied a form of their own.
-export async function downloadBankTemplateXlsx({ bank = {}, title = "", layout = "stanbic", chequeNo = "", deliveredBy = null, deliveredAt = "", periodLabel, dateText, rows, signatories = [], filename, wordsFor }) {
+export async function downloadBankTemplateXlsx({ bank = {}, title = "", layout = "stanbic", chequeNo = "", deliveredBy = null, deliveredAt = "", intro = "", scheduleTitle = "Salary Schedule", qrPeriod = "", periodLabel, dateText, rows, signatories = [], filename, wordsFor }) {
   const std = layout === "standard";
   // GLA colours for every bank: brown bands, warm label fills and borders,
   // clay column headings and a brown total bar (same theme as the bank report).
@@ -626,7 +626,7 @@ export async function downloadBankTemplateXlsx({ bank = {}, title = "", layout =
   const ref = refCode();
   const tot0 = rows.reduce((t, r) => t + (Math.round(Number(r.amount) || 0)), 0);
   drawLetterheadXlsx(wb, ws, N, qrTextFor(title || `${bank.bankName || "Bank"} Template Report`, [
-    `Salary period: ${periodLabel}`,
+    qrPeriod || `Salary period: ${periodLabel}`,
     `Debit A/C: ${bank.accountNumber || "not set"}${bank.bankName ? " (" + bank.bankName + ")" : ""}`,
     ...(String(chequeNo || "").trim() ? [`Cheque No: ${String(chequeNo).trim()}`] : []),
     `Beneficiaries: ${rows.length}`,
@@ -643,8 +643,8 @@ export async function downloadBankTemplateXlsx({ bank = {}, title = "", layout =
   dRow.getCell(4).alignment = { horizontal: "left", vertical: "middle" };
   ws.addRow([]);
   plain(["Dear Sir / Madam:"]);
-  const intro = plain([`Please credit our employees' accounts for the ${periodLabel} salary period according to the instructions below.`]);
-  merge(intro.number, 1, N);
+  const introRow = plain([intro || `Please credit our employees' accounts for the ${periodLabel} salary period according to the instructions below.`]);
+  merge(introRow.number, 1, N);
   ws.addRow([]).height = 6;
 
   // Debit Customer Details.
@@ -678,7 +678,7 @@ export async function downloadBankTemplateXlsx({ bank = {}, title = "", layout =
   ws.addRow([]).height = 6;
 
   // Salary Schedule.
-  section("Salary Schedule");
+  section(scheduleTitle || "Salary Schedule");
   const head = ws.addRow(["Beneficiary Name", "Beneficiary Bank Name", "Beneficiary Bank Branch", "Beneficiary Account Number", "Amount"]);
   head.eachCell((c, i) => style(c, { font: f({ bold: true, color: { argb: WHITE } }), fill: ORANGE, align: { horizontal: i === 1 ? "left" : "center" } }));
   head.height = 28;
