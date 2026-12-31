@@ -34,7 +34,10 @@ router.get("/", async (req, res, next) => {
       const d = DEFAULT_SIGNATORIES.find((y) => nameKey(y.name) === nameKey(x.name));
       return d ? { ...x, signature: d.signature } : x;
     });
-    res.json({ ...value, signatories: list });
+    // The company's salary debit accounts are for the roles that pay salaries.
+    const { bankAccounts, bankTemplate, ...rest } = value;
+    const out = SIGNING_ROLES.has(req.user.role) ? { ...value } : rest;
+    res.json({ ...out, signatories: list });
   } catch (e) { next(e); }
 });
 

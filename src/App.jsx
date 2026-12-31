@@ -12330,7 +12330,13 @@ function ConfirmDelete({ ctx, api, id, label, cleanup, warning }) {
 function downloadFile(filename, text) {
   // CSV report details in upper case, like the PDF and Excel reports (emails
   // and links stay as typed).
-  if (/\.csv$/i.test(filename)) text = String(text).replace(/[^,\r\n"]+/g, (t) => upperCell(t));
+  if (/\.csv$/i.test(filename)) {
+    text = String(text).replace(/[^,\r\n"]+/g, (t) => upperCell(t));
+    // Spreadsheet formula injection: a cell that starts with = + - @ would run
+    // as a formula when opened in Excel. Prefix it with an apostrophe so it is
+    // shown as text. Plain numbers and phone numbers (-588250, +256 70…) are left.
+    text = text.replace(/(^|,)(")?([=+@\t\r-])(?![\d .,()-]*(?:"|,|$))/gm, (m, sep, q, c) => `${sep}${q || ""}'${c}`);
+  }
   const a = document.createElement("a");
   a.href = URL.createObjectURL(new Blob([text], { type: "text/csv" }));
   a.download = filename;
