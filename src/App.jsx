@@ -277,9 +277,9 @@ function Modal({ title, sub, onClose, children, footer, wide }) {
   // page, an animated/transformed ancestor makes "fixed" relative to the whole
   // (long) page, which pushed dialogs far down a list such as Requisitions.
   return createPortal(
-    <div onMouseDown={(e) => e.target === e.currentTarget && onClose()}
+    <div className="gla-modal-wrap" onMouseDown={(e) => e.target === e.currentTarget && onClose()}
       style={{ position: "fixed", inset: 0, background: "rgba(4,8,12,.6)", backdropFilter: "blur(3px)", display: "grid", placeItems: "center", padding: 24, zIndex: 100 }}>
-      <div className="gla-pop" style={{ background: "var(--bg-elevated)", border: "1px solid var(--border)", borderRadius: 16, boxShadow: "var(--shadow-lg)", width: `min(${wide ? 820 : 640}px, 100%)`, maxHeight: "90vh", display: "flex", flexDirection: "column" }}>
+      <div className="gla-pop gla-modal" role="dialog" aria-modal="true" aria-label={typeof title === "string" ? title : undefined} style={{ background: "var(--bg-elevated)", border: "1px solid var(--border)", borderRadius: 16, boxShadow: "var(--shadow-lg)", width: `min(${wide ? 820 : 640}px, 100%)`, maxHeight: "90vh", display: "flex", flexDirection: "column" }}>
         <div style={{ padding: "18px 22px", borderBottom: "1px solid var(--border)", display: "flex", alignItems: "flex-start", gap: 12 }}>
           <div style={{ flex: 1 }}>
             <h2 style={{ fontSize: 17, fontWeight: 700, color: "var(--text)" }}>{title}</h2>
@@ -287,9 +287,9 @@ function Modal({ title, sub, onClose, children, footer, wide }) {
           </div>
           <Btn variant="ghost" size="sm" onClick={onClose} title="Close"><X size={17} /></Btn>
         </div>
-        <div style={{ padding: "20px 22px", overflowY: "auto" }}>{children}</div>
+        <div style={{ padding: "20px 22px", overflowY: "auto", WebkitOverflowScrolling: "touch", overscrollBehavior: "contain" }}>{children}</div>
         {footer && (
-          <div style={{ padding: "14px 22px", borderTop: "1px solid var(--border)", display: "flex", gap: 10, justifyContent: "flex-end", background: "var(--surface)", borderRadius: "0 0 16px 16px" }}>
+          <div className="gla-modal-foot" style={{ padding: "14px 22px", borderTop: "1px solid var(--border)", display: "flex", gap: 10, justifyContent: "flex-end", background: "var(--surface)", borderRadius: "0 0 16px 16px" }}>
             {footer}
           </div>
         )}
@@ -311,7 +311,15 @@ function Field({ label, required, full, hint, children }) {
     </div>
   );
 }
-const Input = (p) => <input {...p} style={{ ...controlStyle, ...p.style }} />;
+// Keyboard hints for phones: email/number/phone keyboards, no auto-capitalising
+// or autocorrect in emails, and password-manager hints for sign-in fields.
+const INPUT_HINTS = {
+  email: { inputMode: "email", autoCapitalize: "none", autoCorrect: "off", spellCheck: false },
+  number: { inputMode: "decimal" },
+  tel: { inputMode: "tel", autoComplete: "tel" },
+  password: { autoCapitalize: "none", autoCorrect: "off", spellCheck: false },
+};
+const Input = (p) => <input {...(INPUT_HINTS[p.type] || {})} {...p} style={{ ...controlStyle, ...p.style }} />;
 const Select = ({ options, ...p }) => (
   <select {...p} style={{ ...controlStyle, ...p.style }}>
     {options.map((o) => (typeof o === "object" ? <option key={o.value} value={o.value}>{o.label}</option> : <option key={o} value={o}>{o}</option>))}
@@ -584,7 +592,7 @@ export default function App() {
   let content;
   if (loading) content = <div style={{ padding: 40, color: "var(--muted)" }}>Loading…</div>;
   else if (bootError) content = (
-    <div style={{ minHeight: "100vh", display: "grid", placeItems: "center", padding: 24 }}>
+    <div className="gla-fullh" style={{ display: "grid", placeItems: "center", padding: 24 }}>
       <div style={{ maxWidth: 380, width: "100%", background: "var(--bg-elevated)", border: "1px solid var(--border)", borderRadius: 16, padding: "26px 24px", textAlign: "center", boxShadow: "var(--shadow-lg)" }}>
         <div style={{ fontSize: 17, fontWeight: 700, color: "var(--text)", marginBottom: 8 }}>No connection</div>
         <div style={{ fontSize: 13.5, color: "var(--text-2)", lineHeight: 1.5, marginBottom: 18 }}>{bootError}</div>
@@ -631,7 +639,7 @@ function MobileDrawer({ open, onClose, children }) {
   return (
     <>
       <div onClick={onClose} aria-hidden style={{ position: "fixed", inset: 0, background: "rgba(4,8,12,.5)", backdropFilter: "blur(2px)", zIndex: 80, opacity: open ? 1 : 0, pointerEvents: open ? "auto" : "none", transition: "opacity .2s ease" }} />
-      <div role="dialog" aria-modal="true" style={{ position: "fixed", top: 0, left: 0, bottom: 0, width: "min(286px, 84vw)", zIndex: 81, transform: open ? "translateX(0)" : "translateX(-102%)", transition: "transform .24s ease", boxShadow: open ? "var(--shadow-lg)" : "none" }}>
+      <div role="dialog" aria-modal="true" className="gla-drawer" style={{ position: "fixed", top: 0, left: 0, bottom: 0, width: "min(286px, 84vw)", zIndex: 81, transform: open ? "translateX(0)" : "translateX(-102%)", transition: "transform .24s ease", boxShadow: open ? "var(--shadow-lg)" : "none" }}>
         {children}
       </div>
     </>
@@ -667,7 +675,7 @@ function AdminConsole({ ctx }) {
   const viewAllowed = view === "staffFile" || view === "dashboard" ||
     (canView(ctx, view) && (view !== "approvals" || _isAdmin) && (view !== "tenancy" || _isAdmin) && (!["sessions", "security"].includes(view) || _isAdminOrHr));
   return (
-    <div style={{ display: "grid", gridTemplateColumns: isMobile ? "1fr" : "252px 1fr", minHeight: "100vh" }}>
+    <div className="gla-fullh" style={{ display: "grid", gridTemplateColumns: isMobile ? "1fr" : "252px 1fr" }}>
       {isMobile
         ? <MobileDrawer open={menuOpen} onClose={() => setMenuOpen(false)}><Sidebar view={navView} setView={go} store={ctx.store} nav={nav} /></MobileDrawer>
         : <Sidebar view={navView} setView={setView} store={ctx.store} nav={nav} />}
@@ -1852,7 +1860,7 @@ function ForcePasswordChange({ email, knownPassword, onDone, onSignOut }) {
     <Field label={label}><Input type={show ? "text" : "password"} value={value} autoComplete={auto} onChange={(e) => { set(e.target.value); setErr(""); }} onKeyDown={(e) => { if (e.key === "Enter") save(); }} /></Field>
   );
   return (
-    <div style={{ minHeight: "100vh", display: "grid", placeItems: "center", padding: 16, background: "var(--bg)" }}>
+    <div className="gla-fullh" style={{ display: "grid", placeItems: "center", padding: 16, background: "var(--bg)" }}>
       <Card style={{ width: "100%", maxWidth: 440, padding: "26px 24px" }}>
         <div style={{ display: "flex", alignItems: "center", gap: 12, marginBottom: 16 }}>
           <img src={GLA_MARK} alt="Global Link Associates" style={{ width: 40, height: 40, borderRadius: 10, objectFit: "cover", background: "#fff", border: "1px solid var(--border)" }} />
@@ -1952,7 +1960,7 @@ function Login({ employees, live, authenticate, notice }) {
   };
   const sectionLabel = (t) => <div style={{ fontSize: 10, color: "var(--muted)", margin: "0 0 8px", fontFamily: "var(--font-mono)", letterSpacing: ".08em", textTransform: "uppercase" }}>{t}</div>;
   return (
-<div style={{ minHeight: "100vh", position: "relative", display: "flex", flexDirection: "column", alignItems: "center", justifyContent: "center", padding: "44px 20px", overflow: "hidden", background: "radial-gradient(1100px 560px at 50% -16%, #f7eee7, transparent 60%), radial-gradient(820px 460px at 82% 112%, #f0e4da, transparent 55%), linear-gradient(165deg, #fbf6f2 0%, #f4ebe3 50%, #ede2d8 100%)" }}>
+<div className="gla-fullh" style={{ position: "relative", display: "flex", flexDirection: "column", alignItems: "center", justifyContent: "center", padding: "44px 20px", overflow: "hidden", background: "radial-gradient(1100px 560px at 50% -16%, #f7eee7, transparent 60%), radial-gradient(820px 460px at 82% 112%, #f0e4da, transparent 55%), linear-gradient(165deg, #fbf6f2 0%, #f4ebe3 50%, #ede2d8 100%)" }}>
         <img src={GLA_MARK_BG} alt="" aria-hidden="true" style={{ position: "absolute", top: -54, right: -54, width: 320, opacity: 0.08, pointerEvents: "none", userSelect: "none" }} />
         <img src={GLA_MARK_BG} alt="" aria-hidden="true" style={{ position: "absolute", bottom: -54, left: -54, width: 320, opacity: 0.08, pointerEvents: "none", userSelect: "none" }} />
         <svg viewBox="0 0 1440 240" preserveAspectRatio="none" aria-hidden="true" style={{ position: "absolute", left: 0, bottom: 0, width: "100%", height: 200, pointerEvents: "none" }}>
@@ -1981,9 +1989,9 @@ function Login({ employees, live, authenticate, notice }) {
             {mode === "signin" && (
               <div style={{ display: "flex", flexDirection: "column", gap: 13 }}>
                 {notice && <div style={{ fontSize: 12, color: "var(--warning)", background: "var(--warning-dim)", padding: "8px 11px", borderRadius: 8 }}>{notice}</div>}
-                <Field label="Company email"><Input type="email" value={email} onChange={(e) => { setEmail(e.target.value); clearMsgs(); }} placeholder="name@glassociates.co.ug" onKeyDown={(e) => e.key === "Enter" && submit(email, pw)} /></Field>
+                <Field label="Company email"><Input type="email" autoComplete="username" value={email} onChange={(e) => { setEmail(e.target.value); clearMsgs(); }} placeholder="name@glassociates.co.ug" onKeyDown={(e) => e.key === "Enter" && submit(email, pw)} /></Field>
                 <Field label="Password"><div style={{ position: "relative" }}>
-                  <Input type={showPw ? "text" : "password"} value={pw} onChange={(e) => setPw(e.target.value)} placeholder="&bull;&bull;&bull;&bull;&bull;&bull;&bull;&bull;" onKeyDown={(e) => e.key === "Enter" && submit(email, pw)} style={{ paddingRight: 40 }} />
+                  <Input type={showPw ? "text" : "password"} autoComplete="current-password" autoCapitalize="none" autoCorrect="off" spellCheck={false} value={pw} onChange={(e) => setPw(e.target.value)} placeholder="&bull;&bull;&bull;&bull;&bull;&bull;&bull;&bull;" onKeyDown={(e) => e.key === "Enter" && submit(email, pw)} style={{ paddingRight: 40 }} />
                   <button type="button" onClick={() => setShowPw((v) => !v)} aria-label={showPw ? "Hide password" : "Show password"} title={showPw ? "Hide password" : "Show password"} style={{ position: "absolute", right: 6, top: "50%", transform: "translateY(-50%)", display: "flex", alignItems: "center", justifyContent: "center", width: 30, height: 30, padding: 0, border: "none", background: "none", color: "var(--text-2)", cursor: "pointer" }}>
                     {showPw ? <EyeOff size={17} /> : <Eye size={17} />}
                   </button>
@@ -2001,7 +2009,7 @@ function Login({ employees, live, authenticate, notice }) {
 
             {mode === "forgot" && (
               <div style={{ display: "flex", flexDirection: "column", gap: 13 }}>
-                <Field label="Company email"><Input type="email" value={email} onChange={(e) => { setEmail(e.target.value); clearMsgs(); }} placeholder="name@glassociates.co.ug" onKeyDown={(e) => e.key === "Enter" && sendReset()} /></Field>
+                <Field label="Company email"><Input type="email" autoComplete="username" value={email} onChange={(e) => { setEmail(e.target.value); clearMsgs(); }} placeholder="name@glassociates.co.ug" onKeyDown={(e) => e.key === "Enter" && sendReset()} /></Field>
                 {err && <div style={{ fontSize: 12, color: "var(--danger)", background: "var(--danger-dim)", padding: "8px 11px", borderRadius: 8 }}>{err}</div>}
                 {info && <div style={{ fontSize: 12, color: "var(--success)", background: "var(--success-dim, #e9f7ef)", padding: "8px 11px", borderRadius: 8 }}>{info}</div>}
                 <Btn variant="primary" disabled={busy} onClick={sendReset} style={{ justifyContent: "center", padding: "13px", background: "linear-gradient(135deg, #c06a3c 0%, #a4542c 100%)", borderColor: "#a4542c", color: "#fff", fontWeight: 700, boxShadow: "0 12px 26px -8px rgba(176,92,50,.6)" }}><Mail size={16} />{busy ? "Sending…" : "Send reset link"}</Btn>
@@ -3117,7 +3125,7 @@ function StaffPortal({ ctx }) {
   if (!emp) return null;
   const sidebar = <StaffSidebar emp={emp} sv={sv} setSv={isMobile ? go : setSv} onSignOut={ctx.signOut} />;
   return (
-    <div style={{ display: "grid", gridTemplateColumns: isMobile ? "1fr" : "252px 1fr", minHeight: "100vh" }}>
+    <div className="gla-fullh" style={{ display: "grid", gridTemplateColumns: isMobile ? "1fr" : "252px 1fr" }}>
       {isMobile ? <MobileDrawer open={menuOpen} onClose={() => setMenuOpen(false)}>{sidebar}</MobileDrawer> : sidebar}
       <div style={{ minWidth: 0, display: "flex", flexDirection: "column" }}>
         <header style={{ position: "sticky", top: 0, zIndex: 20, background: "color-mix(in srgb, var(--bg) 85%, transparent)", backdropFilter: "blur(10px)", borderBottom: "1px solid var(--border)", padding: isMobile ? "12px 14px" : "16px 28px", display: "flex", alignItems: "center", gap: 12 }}>

@@ -102,6 +102,31 @@ input, select, textarea { font-family: inherit; }
   .stack-dl { grid-template-columns: 1fr !important; gap: 4px 0 !important; }
 }
 
+/* ------------------------------ Phones & tablets ------------------------------
+   Android and iOS: no zoom-in when a field is focused (iOS zooms below 16px),
+   finger-sized tap targets, no grey tap flash or double-tap delay, content kept
+   clear of the notch / home bar, and dialogs as bottom sheets on phones. */
+button, a, [role="button"], label, select { touch-action: manipulation; -webkit-tap-highlight-color: transparent; }
+html { -webkit-text-size-adjust: 100%; text-size-adjust: 100%; }
+#root { padding: env(safe-area-inset-top) env(safe-area-inset-right) 0 env(safe-area-inset-left); }
+@media (max-width: 860px), (pointer: coarse) {
+  input:not([type="checkbox"]):not([type="radio"]):not([type="range"]), select, textarea { font-size: 16px !important; }
+}
+@media (pointer: coarse) {
+  button, [role="button"], [role="menuitem"] { min-height: 40px; min-width: 40px; }
+  input[type="checkbox"], input[type="radio"] { width: 20px; height: 20px; }
+  ::-webkit-scrollbar { width: 0; height: 0; }
+}
+.gla-modal-wrap { padding: max(16px, env(safe-area-inset-top)) 16px max(16px, env(safe-area-inset-bottom)) !important; }
+@media (max-width: 560px) {
+  .gla-modal-wrap { place-items: end stretch !important; padding: env(safe-area-inset-top) 0 0 !important; }
+  .gla-modal { width: 100% !important; max-height: 92vh !important; max-height: 92dvh !important; border-radius: 18px 18px 0 0 !important; border-bottom: 0 !important; }
+  .gla-modal-foot { flex-wrap: wrap; padding-bottom: calc(14px + env(safe-area-inset-bottom)) !important; border-radius: 0 !important; }
+  .gla-modal-foot > * { flex: 1 1 auto; justify-content: center; }
+}
+.gla-drawer { padding-top: env(safe-area-inset-top); padding-bottom: env(safe-area-inset-bottom); }
+.gla-fullh { min-height: 100vh; min-height: 100dvh; }
+
 /* ------------------------------- Print / PDF ------------------------------
    "Print / Save as PDF" on the Electronic Staff File prints only the file
    itself (chrome hidden), on white, with a company letterhead. Browsers'
