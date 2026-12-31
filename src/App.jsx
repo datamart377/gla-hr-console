@@ -475,7 +475,7 @@ export default function App() {
     }
     if (!hasToken()) { setLoading(false); return; } // → sign-in screen with the reason
     if (!u) { setBootError("Couldn't reach IHRSM. Check your internet connection and try again — you're still signed in."); setLoading(false); return; }
-    setAuth({ empId: u.empId, role: u.role, mustChangePassword: !!u.mustChangePassword });
+    setAuth({ empId: u.empId, role: u.role, name: u.name, email: u.email, mustChangePassword: !!u.mustChangePassword });
     if (!u.mustChangePassword) {
       try { await reload(); } catch {
         if (hasToken()) { setBootError("Couldn't load your data. Check your internet connection and try again — you're still signed in."); setLoading(false); return; }
@@ -561,11 +561,11 @@ export default function App() {
       if (user.mustChangePassword) {
         // Default / temporary password: choose a new one before anything loads.
         lastPwRef.current = password;
-        setAuth({ empId: user.empId, role: user.role, email: user.email, mustChangePassword: true });
+        setAuth({ empId: user.empId, role: user.role, name: user.name, email: user.email, mustChangePassword: true });
         return { ok: true };
       }
       await reload();
-      setAuth({ empId: user.empId, role: user.role });
+      setAuth({ empId: user.empId, role: user.role, name: user.name, email: user.email });
       return { ok: true };
     } catch (e) {
       return { ok: false, error: e.message || "Sign-in failed." };
@@ -2359,14 +2359,23 @@ function MoneyInput({ value, onChange, style, ...rest }) {
 
 function ReqForm({ ctx, onDone }) {
   const isMobile = useIsMobile();
+  // Requester details come from the signed-in user: their staff record (name,
+  // job title, department), else the login's name and the role's usual title
+  // and department (e.g. the shared Systems Administrator login). Auto-filled
+  // values are locked; anything still unknown can be typed in.
   const me = ctx.currentEmp || {};
-  const linked = !!ctx.currentEmp;                 // staff record resolved → fields auto-fill, read-only
-  const [rqName, setRqName] = useState((ctx.auth && ctx.auth.name) || "");
+  const role = (ctx.auth && ctx.auth.role) || "staff";
+  const ROLE_DEFAULTS = { admin: ["Systems Administrator", "Administration"], hr: ["HR Officer", "HR & Admin"], finance: ["Finance Officer", "Finance"] };
+  const [defDesig, defDept] = ROLE_DEFAULTS[role] || ["", ""];
+  const autoName = `${me.firstName || ""} ${me.lastName || ""}`.trim() || ((ctx.auth && ctx.auth.name) || "").trim();
+  const autoDesig = String(me.jobTitle || me.position || "").trim() || defDesig;
+  const autoDept = String(me.department || "").trim() || defDept;
+  const [rqName, setRqName] = useState("");
   const [rqDesig, setRqDesig] = useState("");
   const [rqDept, setRqDept] = useState("");
-  const reqName = linked ? `${me.firstName || ""} ${me.lastName || ""}`.trim() : rqName;
-  const reqDesig = linked ? (me.jobTitle || "") : rqDesig;
-  const reqDept = linked ? (me.department || "") : rqDept;
+  const reqName = autoName || rqName;
+  const reqDesig = autoDesig || rqDesig;
+  const reqDept = autoDept || rqDept;
   // Route: any Finance Officer gives the first approval (for a Finance
   // Officer's own request, a colleague), then HR & Admin, then Finance pays.
   // A Finance Officer's own request skips the Finance approval level.
@@ -2426,9 +2435,9 @@ function ReqForm({ ctx, onDone }) {
         <Card style={{ padding: 0 }}>
           <CardHead title="Requester" sub="From your profile" />
           <div style={{ padding: "16px 20px", display: "grid", gridTemplateColumns: "1fr 1fr", gap: 14 }}>
-            <Field label="Name"><Input value={reqName} disabled={linked} onChange={linked ? undefined : (e) => setRqName(e.target.value)} placeholder="Your name" /></Field>
-            <Field label="Designation"><Input value={reqDesig} disabled={linked} onChange={linked ? undefined : (e) => setRqDesig(e.target.value)} placeholder="Your role / title" /></Field>
-            <Field label="Department"><Input value={reqDept} disabled={linked} onChange={linked ? undefined : (e) => setRqDept(e.target.value)} placeholder="Your department" /></Field>
+            <Field label="Name"><Input value={reqName} disabled={!!autoName} onChange={autoName ? undefined : (e) => setRqName(e.target.value)} placeholder="Your name" /></Field>
+            <Field label="Designation"><Input value={reqDesig} disabled={!!autoDesig} onChange={autoDesig ? undefined : (e) => setRqDesig(e.target.value)} placeholder="Your role / title" /></Field>
+            <Field label="Department"><Input value={reqDept} disabled={!!autoDept} onChange={autoDept ? undefined : (e) => setRqDept(e.target.value)} placeholder="Your department" /></Field>
             <Field label="Currency"><Input value="UGX — Uganda Shilling" disabled /></Field>
             <div style={{ gridColumn: "1 / -1" }}>
               <div style={{ fontSize: 10.5, letterSpacing: ".04em", textTransform: "uppercase", color: "var(--muted)", fontWeight: 600, marginBottom: 6 }}>Approval route</div>

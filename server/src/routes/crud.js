@@ -634,6 +634,9 @@ function notifyInitiator(rec, data) {
     .catch((e) => console.error("requisition notify failed:", e && e.message ? e.message : e));
 }
 
+// Title and department for a management login with no staff record (same as the form).
+const ROLE_REQUESTER = { admin: ["Systems Administrator", "Administration"], hr: ["HR Officer", "HR & Admin"], finance: ["Finance Officer", "Finance"] };
+
 async function createRequisition(req, res, next) {
   try {
     const empId = req.user.empId;
@@ -646,14 +649,20 @@ async function createRequisition(req, res, next) {
     // go straight to HR & Admin.
     const financeDirect = req.user.role === "finance";
     const status = body.status === "draft" ? "draft" : (financeDirect ? "pending_admin" : "pending_supervisor");
-    const requesterName = body.requesterName || `${e.firstName || ""} ${e.lastName || ""}`.trim();
+    // Requester details come from the signed-in user's staff record, else the
+    // login's name; typed values are used only for details neither holds.
+    const clip = (v) => String(v == null ? "" : v).trim().slice(0, 120);
+    const recName = `${e.firstName || ""} ${e.lastName || ""}`.trim();
+    let loginName = "";
+    if (!recName) { const u = await query(`SELECT name FROM users WHERE id = $1`, [req.user.sub]); loginName = (u.rows[0] && u.rows[0].name) || ""; }
+    const requesterName = recName || clip(loginName) || clip(body.requesterName);
     const reqDocs = cleanReqDocs(body.documents, []);
     if (reqDocs.problem) return res.status(400).json({ error: reqDocs.problem });
     const doc = {
       requesterId: empId,                 // forced to the authenticated user
       requesterName,
-      designation: body.designation || e.jobTitle || "",
-      department: body.department || e.department || "",
+      designation: clip(e.jobTitle) || ROLE_REQUESTER[req.user.role]?.[0] || clip(body.designation),
+      department: clip(e.department) || ROLE_REQUESTER[req.user.role]?.[1] || clip(body.department),
       location: body.location || null,
       subject: body.subject || "",
       narrative: body.narrative || "",
