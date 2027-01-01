@@ -95,7 +95,11 @@ async function requestOnce(method, path, body) {
       setToken(null);
       try { window.dispatchEvent(new CustomEvent("ihrsm:session-expired", { detail: { message: payload.error } })); } catch { /* ignore */ }
     }
-    const e = new Error(payload.error || `Request failed (${res.status})`); e.status = res.status;
+    // No sign-in was sent: it ended (e.g. in another tab or window).
+    const msg = res.status === 401 && payload.error === "Authentication required."
+      ? "You're signed out — the sign-in ended (for example in another tab or window). Please sign in again."
+      : payload.error;
+    const e = new Error(msg || `Request failed (${res.status})`); e.status = res.status;
     throw e;
   }
   return payload;

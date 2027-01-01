@@ -539,17 +539,55 @@ export default function App() {
     if (kept && (touchDevice || !privileged)) return;
     const IDLE_MS = (typeof window !== "undefined" && window.__IHRSM_IDLE_MS__) || 30 * 60 * 1000;
     const WARN_MS = Math.min(60 * 1000, IDLE_MS / 2);
-    let idleT, warnT;
-    const arm = () => {
-      setIdleWarn(false);
+    // Activity is shared by every IHRSM tab in this browser (they share one
+    // sign-in), so an untouched tab never signs out while another is in use.
+    const ACT_KEY = "ihrsm.lastActive";
+    const lastActive = () => { try { return Number(localStorage.getItem(ACT_KEY)) || 0; } catch { return 0; } };
+    let idleT, warnT, lastWrite = 0;
+    const schedule = (from) => {
       clearTimeout(idleT); clearTimeout(warnT);
-      warnT = setTimeout(() => setIdleWarn(true), IDLE_MS - WARN_MS);
-      idleT = setTimeout(() => signOut("You were signed out after a period of inactivity."), IDLE_MS);
+      const left = Math.max(0, from + IDLE_MS - Date.now());
+      warnT = setTimeout(check, Math.max(0, left - WARN_MS));
+      idleT = setTimeout(check, left);
     };
-    const evs = ["mousemove", "mousedown", "keydown", "scroll", "touchstart"];
+    const check = () => {
+      const last = Math.max(lastActive(), mine);
+      const idleFor = Date.now() - last;
+      if (idleFor >= IDLE_MS - 500) { signOut("You were signed out after a period of inactivity."); return; }
+      if (idleFor >= IDLE_MS - WARN_MS - 500) setIdleWarn(true); else setIdleWarn(false);
+      schedule(last);
+    };
+    let mine = Date.now();
+    const arm = () => {
+      mine = Date.now();
+      setIdleWarn(false);
+      if (mine - lastWrite > 5000) { lastWrite = mine; try { localStorage.setItem(ACT_KEY, String(mine)); } catch { /* ignore */ } }
+      schedule(mine);
+    };
+    const onStorage = (e) => { if (e.key === ACT_KEY) { setIdleWarn(false); schedule(Math.max(lastActive(), mine)); } };
+    const evs = ["mousemove", "mousedown", "keydown", "scroll", "touchstart", "input"];
     evs.forEach((ev) => window.addEventListener(ev, arm, { passive: true }));
+    window.addEventListener("storage", onStorage);
     arm();
-    return () => { evs.forEach((ev) => window.removeEventListener(ev, arm)); clearTimeout(idleT); clearTimeout(warnT); };
+    return () => { evs.forEach((ev) => window.removeEventListener(ev, arm)); window.removeEventListener("storage", onStorage); clearTimeout(idleT); clearTimeout(warnT); };
+  }, [auth]);
+
+  // Keep tabs in step: tabs kept signed in share one sign-in. Signing out in
+  // one tab signs the others out at once (instead of them failing later with
+  // "Authentication required"), and signing in as someone else reloads them
+  // as that person, so no tab keeps working under the wrong account.
+  useEffect(() => {
+    if (!auth || !isLive) return undefined;
+    const subOf = (t) => { try { return JSON.parse(atob(String(t).split(".")[1].replace(/-/g, "+").replace(/_/g, "/"))).sub; } catch { return null; } };
+    const onStorage = (e) => {
+      if (e.key !== "ihrsm.token") return;
+      let own = null; try { own = sessionStorage.getItem("ihrsm.token"); } catch { /* ignore */ }
+      if (own) return; // this tab has its own (not kept) sign-in
+      if (!e.newValue) { setAuth(null); setIdleWarn(false); setSessionNotice("You were signed out in another tab."); return; }
+      if (e.oldValue && subOf(e.oldValue) !== subOf(e.newValue)) window.location.reload();
+    };
+    window.addEventListener("storage", onStorage);
+    return () => window.removeEventListener("storage", onStorage);
   }, [auth]);
 
   // Authenticate (email + password). Live mode obtains a JWT and loads data;
