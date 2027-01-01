@@ -9,7 +9,7 @@ import {
   Boxes, PackagePlus, PackageMinus, Warehouse, ClipboardCheck, RefreshCw,
   Navigation, LocateFixed, Smartphone, BarChart3, PieChart, Timer,
   LogOut, LogIn, ShieldQuestion, CalendarCheck, Banknote, Coins, Camera, RotateCcw, Ban, Eye, EyeOff, UserX,
-  Receipt, Send, MapPinned, Paperclip, Image as ImageIcon, FileArchive, ShoppingCart, FileSignature, Copy, ChevronUp,
+  Receipt, Send, Save, MapPinned, Paperclip, Image as ImageIcon, FileArchive, ShoppingCart, FileSignature, Copy, ChevronUp,
   Settings as SettingsIcon, Megaphone, Building, ShieldCheck as ShieldCheckIcon, Bell,
   Lock, Unlock,
   Home,
@@ -267,6 +267,51 @@ class ErrorBoundary extends React.Component {
 }
 
 /* ================================= Modal ================================== */
+/* Automatic backup of a long form (quotation, requisition) in this browser,
+   so typed work survives a closed dialog, an ended sign-in or a dropped
+   connection. Kept per user for 14 days; cleared once the form is saved. */
+const AUTOSAVE_DAYS = 14;
+const autosaveKey = (ctx, kind, id) => {
+  const who = ctx && ctx.auth ? (ctx.auth.email || ctx.auth.empId || "") : "";
+  return who ? `ihrsm.autosave.${kind}.${String(who).toLowerCase()}.${id || "new"}` : "";
+};
+function readAutosave(key) {
+  if (!key) return null;
+  try {
+    const x = JSON.parse(localStorage.getItem(key) || "null");
+    if (!x || !x.v || !x.at) return null;
+    if (Date.now() - x.at > AUTOSAVE_DAYS * 864e5) { localStorage.removeItem(key); return null; }
+    return x;
+  } catch { return null; }
+}
+function useAutosave(key, value, enabled = true) {
+  const [found] = useState(() => readAutosave(key));
+  const [pending, setPending] = useState(!!found);   // a backup waiting to be restored or discarded
+  const started = React.useRef(false);
+  const json = JSON.stringify(value);
+  useEffect(() => {
+    if (!key || !enabled) return undefined;
+    if (!started.current) { started.current = true; return undefined; } // the untouched form isn't saved
+    if (pending) return undefined;                                         // don't overwrite a backup still on offer
+    const t = setTimeout(() => { try { localStorage.setItem(key, JSON.stringify({ at: Date.now(), v: value })); } catch { /* storage full — skip */ } }, 700);
+    return () => clearTimeout(t);
+  }, [key, json, enabled, pending]);
+  const clear = () => { try { localStorage.removeItem(key); } catch { /* ignore */ } };
+  return { found: pending ? found : null, done: () => setPending(false), clear };
+}
+function AutosaveBanner({ found, what, onRestore, onDiscard }) {
+  if (!found) return null;
+  const when = new Date(found.at);
+  const label = when.toLocaleDateString("en-GB", { day: "2-digit", month: "short" }) + " " + when.toLocaleTimeString("en-GB", { hour: "2-digit", minute: "2-digit" });
+  return (
+    <div role="status" style={{ display: "flex", alignItems: "center", gap: 10, flexWrap: "wrap", padding: "10px 12px", marginBottom: 14, borderRadius: 10, background: "var(--info-dim)", color: "var(--info)", fontSize: 13 }}>
+      <span style={{ flex: 1, minWidth: 200 }}>Unsaved work on this {what} from <b>{label}</b> was kept on this device.</span>
+      <Btn size="sm" variant="primary" onClick={onRestore}>Restore it</Btn>
+      <Btn size="sm" onClick={onDiscard}>Discard</Btn>
+    </div>
+  );
+}
+
 function Modal({ title, sub, onClose, children, footer, wide }) {
   useEffect(() => {
     const h = (e) => e.key === "Escape" && onClose();
@@ -2395,7 +2440,7 @@ function MoneyInput({ value, onChange, style, ...rest }) {
     style={{ textAlign: "right", fontFamily: "var(--font-mono)", ...style }} />;
 }
 
-function ReqForm({ ctx, onDone }) {
+function ReqForm({ ctx, onDone, draft = null }) {
   const isMobile = useIsMobile();
   // Requester details come from the signed-in user: their staff record (name,
   // job title, department), else the login's name and the role's usual title
@@ -2419,12 +2464,16 @@ function ReqForm({ ctx, onDone }) {
   // A Finance Officer's own request skips the Finance approval level.
   const isFinanceUser = !!(ctx.auth && ctx.auth.role === "finance");
   const financeDirect = isFinanceUser;
-  const [location, setLocation] = useState(null);
-  const [subject, setSubject] = useState("");
-  const [narrative, setNarrative] = useState("");
-  const [items, setItems] = useState([{ description: "", qty: 1, rate: 0 }]);
-  const [docs, setDocs] = useState([]);
+  const [location, setLocation] = useState(draft ? (draft.location || null) : null);
+  const [subject, setSubject] = useState(draft ? (draft.subject || "") : "");
+  const [narrative, setNarrative] = useState(draft ? (draft.narrative || "") : "");
+  const [items, setItems] = useState(draft && Array.isArray(draft.lineItems) && draft.lineItems.length ? draft.lineItems.map((li) => ({ description: li.description || "", qty: li.qty ?? 1, rate: li.rate ?? 0 })) : [{ description: "", qty: 1, rate: 0 }]);
+  const [docs, setDocs] = useState(draft && Array.isArray(draft.documents) ? draft.documents : []);
   const [busy, setBusy] = useState(false);
+  // Typed work is backed up on this device (attachments excluded — too large).
+  const auto = useAutosave(autosaveKey(ctx, "req", draft && draft.id), { location, subject, narrative, items });
+  const restoreAuto = () => { const v = auto.found && auto.found.v; if (v) { setLocation(v.location || null); setSubject(v.subject || ""); setNarrative(v.narrative || ""); if (Array.isArray(v.items) && v.items.length) setItems(v.items); } auto.done(); };
+  const discardAuto = () => { auto.clear(); auto.done(); };
   const total = items.reduce((a, li) => a + (Number(li.qty) || 0) * (Number(li.rate) || 0), 0);
   const setItem = (i, k, v) => setItems((xs) => xs.map((it, j) => (j === i ? { ...it, [k]: v } : it)));
   const addItem = () => setItems((xs) => [...xs, { description: "", qty: 1, rate: 0 }]);
@@ -2445,6 +2494,26 @@ function ReqForm({ ctx, onDone }) {
     if (added.length) setDocs((xs) => [...xs, ...added]);
   };
   const rmDoc = (i) => setDocs((xs) => xs.filter((_, j) => j !== i));
+  // Save draft: keeps the request (attachments included) under My requests to
+  // finish later; nothing goes for approval until it is submitted.
+  const saveDraft = async () => {
+    if (!subject.trim() && !items.some((it) => String(it.description || "").trim())) return alert("Enter a subject or at least one item before saving a draft.");
+    setBusy(true);
+    try {
+      const body = {
+        location, subject: subject.trim(), narrative: narrative.trim(),
+        lineItems: items.filter((it) => String(it.description || "").trim()).map((it) => ({ description: it.description.trim(), qty: Number(it.qty) || 0, rate: Number(it.rate) || 0 })),
+        documents: docs,
+      };
+      if (draft && draft.id) await requisitionsApi.update(draft.id, { ...body, status: "draft" });
+      else await requisitionsApi.create({ ...body, requesterId: me.id, requesterName: reqName, designation: reqDesig, department: reqDept, status: "draft" });
+      auto.clear();
+      await ctx.reload();
+      alert("Draft saved. Find it under My requests to finish and submit.");
+      if (onDone) onDone();
+    } catch (e) { alert("Couldn't save the draft.\n\n" + (e && e.message ? e.message : "") + "\n\nYour typing is still kept on this device."); }
+    finally { setBusy(false); }
+  };
   const submit = async () => {
     if (!location || !location.name) return alert("Pick your location — search an existing station or add a new one.");
     if (!subject.trim()) return alert("Enter a subject for the request.");
@@ -2452,17 +2521,17 @@ function ReqForm({ ctx, onDone }) {
     if (!valid.length) return alert("Add at least one line item with a description and quantity.");
     setBusy(true);
     try {
-      await requisitionsApi.create({
-        requesterId: me.id, requesterName: reqName,
-        designation: reqDesig, department: reqDept,
+      const body = {
         location, subject: subject.trim(), narrative: narrative.trim(),
         lineItems: valid.map((it) => ({ description: it.description.trim(), qty: Number(it.qty) || 0, rate: Number(it.rate) || 0 })),
         documents: docs,
-        status: "pending_supervisor",
-      });
+      };
+      if (draft && draft.id) await requisitionsApi.update(draft.id, { ...body, status: financeDirect ? "pending_admin" : "pending_supervisor" });
+      else await requisitionsApi.create({ ...body, requesterId: me.id, requesterName: reqName, designation: reqDesig, department: reqDept, status: "pending_supervisor" });
+      auto.clear();
       await ctx.reload();
       if (onDone) onDone();
-    } catch (e) { alert("Couldn't submit the requisition.\n\n" + (e && e.message ? e.message : "")); }
+    } catch (e) { alert("Couldn't submit the requisition.\n\n" + (e && e.message ? e.message : "") + "\n\nYour typing is still kept on this device."); }
     finally { setBusy(false); }
   };
   const cellH = { fontFamily: "var(--font-mono)", fontSize: 10, letterSpacing: ".04em", textTransform: "uppercase", color: "var(--text-2)", fontWeight: 600, padding: "8px 10px", textAlign: "left", borderBottom: "1px solid var(--border)" };
@@ -2470,6 +2539,10 @@ function ReqForm({ ctx, onDone }) {
   return (
     <div style={{ display: "grid", gridTemplateColumns: isMobile ? "1fr" : "minmax(0,1fr) 300px", gap: 18, alignItems: "start" }}>
       <div style={{ display: "flex", flexDirection: "column", gap: 16, minWidth: 0 }}>
+        {(auto.found || (draft && draft.id)) && <div>
+          {draft && draft.id && <div style={{ fontSize: 12.5, color: "var(--text-2)", marginBottom: auto.found ? 8 : 0 }}>Continuing draft <b className="mono">{draft.id}</b> — save it again or submit it for approval.</div>}
+          <AutosaveBanner found={auto.found} what="requisition" onRestore={restoreAuto} onDiscard={discardAuto} />
+        </div>}
         <Card style={{ padding: 0 }}>
           <CardHead title="Requester" sub="From your profile" />
           <div style={{ padding: "16px 20px", display: "grid", gridTemplateColumns: "1fr 1fr", gap: 14 }}>
@@ -2578,6 +2651,7 @@ function ReqForm({ ctx, onDone }) {
         </Card>
         <div style={{ display: "flex", justifyContent: "flex-end", gap: 10 }}>
           {onDone && <Btn onClick={onDone}>Cancel</Btn>}
+          <Btn disabled={busy} onClick={saveDraft}><Save size={15} />Save draft</Btn>
           <Btn variant="primary" disabled={busy} onClick={submit}><Send size={15} />{busy ? "Submitting…" : "Submit for approval"}</Btn>
         </div>
       </div>
@@ -2966,6 +3040,10 @@ function Requisitions({ ctx }) {
   const [tab, setTab] = useState("mine");
   const [openId, setOpenId] = useState(null);
   const open = openId ? all.find((r) => r.id === openId) : null;
+  // Own drafts reopen in the form, to finish and submit.
+  const [draftId, setDraftId] = useState(null);
+  const editDraft = draftId ? all.find((r) => r.id === draftId && r.status === "draft") : null;
+  const openReq = (id) => { const r = all.find((x) => x.id === id); if (r && r.status === "draft" && r.requesterId === myId) { setDraftId(id); setTab("new"); } else setOpenId(id); };
   const tabs = [
     ["mine", "My requests", mine.length],
     ["new", "New request", null],
@@ -3081,7 +3159,7 @@ function Requisitions({ ctx }) {
       </div>
       <div style={{ display: "flex", gap: 6, flexWrap: "wrap", marginBottom: 16, alignItems: "center" }}>
         {tabs.map(([id, label, count]) => (
-          <button key={id} onClick={() => setTab(id)} style={{ display: "inline-flex", alignItems: "center", gap: 7, padding: "8px 14px", borderRadius: 999, border: "1px solid " + (tab === id ? "var(--brand)" : "var(--border)"), background: tab === id ? "var(--accent-dim)" : "var(--bg-elevated)", color: "var(--text)", fontWeight: 600, fontSize: 13, cursor: "pointer" }}>
+          <button key={id} onClick={() => { if (id === "new") setDraftId(null); setTab(id); }} style={{ display: "inline-flex", alignItems: "center", gap: 7, padding: "8px 14px", borderRadius: 999, border: "1px solid " + (tab === id ? "var(--brand)" : "var(--border)"), background: tab === id ? "var(--accent-dim)" : "var(--bg-elevated)", color: "var(--text)", fontWeight: 600, fontSize: 13, cursor: "pointer" }}>
             {label}{count != null && count > 0 && <span style={{ fontSize: 11, fontWeight: 700, background: id === "approvals" ? "var(--accent)" : "var(--surface-2)", color: id === "approvals" ? "#fff" : "var(--text-2)", borderRadius: 999, padding: "1px 7px" }}>{count}</span>}
           </button>
         ))}
@@ -3155,8 +3233,8 @@ function Requisitions({ ctx }) {
         );
       })()}
       {tab === "new"
-        ? <ReqForm ctx={ctx} onDone={() => setTab("mine")} />
-        : <ReqTable rows={tabData} showRequester={tab !== "mine"} onOpen={(id) => setOpenId(id)} actionable={tab === "approvals" ? (r) => r.status === "pending_admin" || r.status === "pending_supervisor" || (isFinance && r.status === "approved") : undefined} onDelete={hrAdmin ? (r) => ctx.setModal(() => (cc) => <ConfirmDelete ctx={cc} api={requisitionsApi} id={r.id} label={`${r.id} — ${r.subject || "requisition"}`} />) : undefined} emptyLabel={filtersOn ? "No requisitions match these filters." : tab === "approvals" ? "Nothing is waiting for your approval right now." : tab === "approved" ? "No approved requisitions yet — a payment voucher appears here once HR & Admin give final approval." : tab === "all" ? (filtersOn ? "No requisitions match these filters." : "No requisitions have been raised yet.") : "You haven't raised any requisitions yet. Use “New request” to create one."} />}
+        ? <ReqForm key={editDraft ? editDraft.id : "new"} ctx={ctx} draft={editDraft} onDone={() => { setDraftId(null); setTab("mine"); }} />
+        : <ReqTable rows={tabData} showRequester={tab !== "mine"} onOpen={openReq} actionable={tab === "approvals" ? (r) => r.status === "pending_admin" || r.status === "pending_supervisor" || (isFinance && r.status === "approved") : undefined} onDelete={hrAdmin ? (r) => ctx.setModal(() => (cc) => <ConfirmDelete ctx={cc} api={requisitionsApi} id={r.id} label={`${r.id} — ${r.subject || "requisition"}`} />) : undefined} emptyLabel={filtersOn ? "No requisitions match these filters." : tab === "approvals" ? "Nothing is waiting for your approval right now." : tab === "approved" ? "No approved requisitions yet — a payment voucher appears here once HR & Admin give final approval." : tab === "all" ? (filtersOn ? "No requisitions match these filters." : "No requisitions have been raised yet.") : "You haven't raised any requisitions yet. Use “New request” to create one."} />}
       {open && <ReqDetail ctx={ctx} r={open} onClose={() => setOpenId(null)} />}
     </>
   );
@@ -8200,6 +8278,8 @@ function QuotationForm({ ctx, id, copyOf, reviseOf, clientId: presetClientId }) 
   const pickClient = (cid) => setF((s) => applyClient(s, allClients.find((x) => x.id === cid)));
   const [busy, setBusy] = useState(false);
   const [printAfter, setPrintAfter] = useState(true);
+  // Typed work is backed up on this device until the quotation is saved.
+  const auto = useAutosave(autosaveKey(ctx, "quote", id || (reviseOf ? "rev-" + reviseOf : copyOf ? "copy-" + copyOf : presetClientId ? "new-" + presetClientId : "new")), f);
   const set = (k) => (e) => setF((s) => ({ ...s, [k]: e.target.value }));
   const setItem = (i, k, v) => setF((s) => ({ ...s, lineItems: s.lineItems.map((it, j) => (j === i ? { ...it, [k]: v } : it)) }));
   const blankItem = () => ({ description: "", unit: QUOTE_DEFAULT_UNIT, qty: 1, rate: 0 });
@@ -8252,10 +8332,11 @@ function QuotationForm({ ctx, id, copyOf, reviseOf, clientId: presetClientId }) 
       if (existing || !f.previousId) delete payload.previousId;
       if (existing && !["draft", "pending_approval"].includes(existing.status)) { alert("This quotation has been approved, so it can't be changed directly. Use Revise — the revision goes to HR & Admin for approval."); setBusy(false); return; }
       const saved = existing ? await quotationsApi.update(existing.id, payload) : await quotationsApi.create({ ...payload, createdAt: now });
+      auto.clear();
       await reload();
       if (printAfter) printQuote(ctx, saved || payload);
       setModal(null);
-    } catch (e) { alert("Couldn't save the quotation.\n\n" + (e && e.message ? e.message : "")); setBusy(false); }
+    } catch (e) { alert("Couldn't save the quotation.\n\n" + (e && e.message ? e.message : "") + "\n\nYour typing is kept on this device — reopen the quotation to restore it if this window closes."); setBusy(false); }
   };
   const th = { fontFamily: "var(--font-mono)", fontSize: 10, letterSpacing: ".04em", textTransform: "uppercase", color: "var(--text-2)", fontWeight: 600, padding: "8px 6px", textAlign: "left", borderBottom: "1px solid var(--border)", whiteSpace: "nowrap" };
   const td = { padding: "5px 6px", borderBottom: "1px solid var(--border)", verticalAlign: "top" };
@@ -8284,6 +8365,7 @@ function QuotationForm({ ctx, id, copyOf, reviseOf, clientId: presetClientId }) 
           <Btn variant="primary" disabled={busy} onClick={() => save("pending_approval")}><Send size={15} />{busy ? "Saving…" : "Submit for approval"}</Btn>
         </>}
       </>}>
+      <AutosaveBanner found={auto.found} what="quotation" onRestore={() => { if (auto.found && auto.found.v) setF(auto.found.v); auto.done(); }} onDiscard={() => { auto.clear(); auto.done(); }} />
       <div style={{ display: "flex", flexDirection: "column", gap: 14 }}>
         {(revisedFrom || (existing && existing.previousId)) && <Banner Icon={RotateCcw}><b>Revision {f.revision} of {f.quoteNo}.</b> The reference stays the same; “Revision {f.revision}” is printed on the quotation. The previous version is marked superseded once this revision is approved.</Banner>}
         {f.status === "draft" && f.rejection && <Banner Icon={AlertTriangle} tone="warning"><b>Returned by {f.rejection.name}{f.rejection.at ? ` on ${fmtDate(f.rejection.at)}` : ""}:</b> {f.rejection.reason || "no reason given"}. Make the changes, then submit it again.</Banner>}
